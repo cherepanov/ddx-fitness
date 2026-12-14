@@ -72,7 +72,6 @@ Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** 
 | `jobs.json` | What to book (club, weekday, time, type/trainer) — committed |
 | `.sourcecraft/ci.yaml` | `interval: 5m` → write `.env` from secrets → `jobs run` |
 | `.gitverse/workflows/ddx-autobook.yaml` | Optional GitVerse (GHA-like); cloud schedule min **15m** |
-| `.github/workflows/ddx-autobook.yml` | GitHub Actions — **WAF-blocked** for DDX API from hosted runners |
 | `state.py` | Upstash REST: last-booked, locks, refreshed tokens |
 | `jobs.py` | Due-window + match + book; treats “already booked” as success |
 

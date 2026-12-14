@@ -96,7 +96,7 @@ Keys (REST Redis):
 - `ddx:lock:{id}:{date}` — short NX lock so overlapping CI runs don’t double-POST
 - `ddx:secret:DDX_*` — refreshed tokens (`./ddx auth refresh`)
 
-Job definitions stay in committed `jobs.json`. Config files: `.sourcecraft/ci.yaml` (preferred), `.gitverse/workflows/ddx-autobook.yaml`, `.github/workflows/ddx-autobook.yml` (hosted runners blocked for DDX).
+Job definitions stay in committed `jobs.json`. Config: `.sourcecraft/ci.yaml` (preferred); optional `.gitverse/workflows/ddx-autobook.yaml`. GitHub Actions disabled (WAF).
 
 ### Quick setup
 
