@@ -1,0 +1,67 @@
+# Sourcecraft CI — ddx auto-book (T−24h poll)
+# Setup guide: REFERENCE.md § Sourcecraft setup
+# Platform docs: https://sourcecraft.dev/portal/docs/ru/sourcecraft/ci-cd-ref/on
+#
+# Secrets (repo settings): DDX_ACCESS_TOKEN, DDX_REFRESH_TOKEN,
+#   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+#   optional DDX_CLUB_ID, DDX_CITY_ID, DDX_SUBSCRIPTION_ID
+#
+# Manual run: CI/CD → workflow `ddx-autobook`. Must live on default branch.
+
+on:
+  schedule:
+    - workflows: ddx-autobook
+      interval: 5m
+      description: Poll due bookings every 5 minutes
+    # Alternative (same idea as GHA cron):
+    # - workflows: ddx-autobook
+    #   cron: "*/5 * * * *"
+    #   description: Every 5 minutes (cron)
+
+workflows:
+  ddx-autobook:
+    tasks:
+      - name: run-due-jobs
+        cubes:
+          - name: book
+            image: cr.yandex/mirror/library/python:3.12-slim
+            env:
+              DDX_HTTP_LOG: "0"
+              DDX_ACCESS_TOKEN: ${{ secrets.DDX_ACCESS_TOKEN }}
+              DDX_REFRESH_TOKEN: ${{ secrets.DDX_REFRESH_TOKEN }}
+              DDX_CLUB_ID: ${{ secrets.DDX_CLUB_ID }}
+              DDX_CITY_ID: ${{ secrets.DDX_CITY_ID }}
+              DDX_SUBSCRIPTION_ID: ${{ secrets.DDX_SUBSCRIPTION_ID }}
+              UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+              UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+            script:
+              - |
+                set -euo pipefail
+                python3 - <<'PY'
+                import os
+                from pathlib import Path
+                keys = [
+                    "DDX_ACCESS_TOKEN",
+                    "DDX_REFRESH_TOKEN",
+                    "DDX_CLUB_ID",
+                    "DDX_CITY_ID",
+                    "DDX_SUBSCRIPTION_ID",
+                    "UPSTASH_REDIS_REST_URL",
+                    "UPSTASH_REDIS_REST_TOKEN",
+                ]
+                lines = ["DDX_HTTP_LOG=0"]
+                missing = []
+                for k in keys:
+                    v = os.environ.get(k) or ""
+                    if k.startswith("UPSTASH_") or k in ("DDX_ACCESS_TOKEN", "DDX_REFRESH_TOKEN"):
+                        if not v:
+                            missing.append(k)
+                    if v:
+                        lines.append(f"{k}={v}")
+                if missing:
+                    raise SystemExit(f"missing required secrets: {', '.join(missing)}")
+                Path(".env").write_text("\n".join(lines) + "\n")
+                PY
+                python3 check_self.py
+                chmod +x ./ddx
+                ./ddx jobs run

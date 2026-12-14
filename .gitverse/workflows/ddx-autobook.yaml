@@ -1,0 +1,77 @@
+# GitVerse CI — ddx auto-book (T−24h poll)
+# Path: .gitverse/workflows/  (also accepts .github/workflows/)
+# Docs: https://gitverse.ru/docs/cicd/docs/triggers
+#
+# Secrets (Настройки репозитория → Секреты и переменные):
+#   DDX_ACCESS_TOKEN, DDX_REFRESH_TOKEN,
+#   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+#   optional: DDX_CLUB_ID, DDX_CITY_ID, DDX_SUBSCRIPTION_ID
+#
+# Cloud runners: min schedule interval = 15m
+# Self-hosted / org runners: min = 5m  → change cron to "*/5 * * * *"
+
+name: ddx-autobook
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ddx-autobook
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Write .env from secrets
+        env:
+          DDX_ACCESS_TOKEN: ${{ secrets.DDX_ACCESS_TOKEN }}
+          DDX_REFRESH_TOKEN: ${{ secrets.DDX_REFRESH_TOKEN }}
+          DDX_CLUB_ID: ${{ secrets.DDX_CLUB_ID }}
+          DDX_CITY_ID: ${{ secrets.DDX_CITY_ID }}
+          DDX_SUBSCRIPTION_ID: ${{ secrets.DDX_SUBSCRIPTION_ID }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          keys = [
+              "DDX_ACCESS_TOKEN",
+              "DDX_REFRESH_TOKEN",
+              "DDX_CLUB_ID",
+              "DDX_CITY_ID",
+              "DDX_SUBSCRIPTION_ID",
+              "UPSTASH_REDIS_REST_URL",
+              "UPSTASH_REDIS_REST_TOKEN",
+          ]
+          lines = ["DDX_HTTP_LOG=0"]
+          missing = []
+          for k in keys:
+              v = os.environ.get(k) or ""
+              if k.startswith("UPSTASH_") or k in ("DDX_ACCESS_TOKEN", "DDX_REFRESH_TOKEN"):
+                  if not v:
+                      missing.append(k)
+              if v:
+                  lines.append(f"{k}={v}")
+          if missing:
+              raise SystemExit(f"missing required secrets: {', '.join(missing)}")
+          Path(".env").write_text("\n".join(lines) + "\n")
+          PY
+
+      - name: Self-check + run due jobs
+        env:
+          DDX_HTTP_LOG: "0"
+        run: |
+          python3 check_self.py
+          chmod +x ./ddx
+          ./ddx jobs run

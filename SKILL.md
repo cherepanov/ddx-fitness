@@ -1,6 +1,6 @@
 ---
 name: ddx
-description: Book and list DDX Fitness group trainings via mobile API (select city, find club, schedule, book by type/trainer/id, GitHub Actions auto-book at T-24h with Upstash Redis state). Use when user mentions DDX, ddxfitness, city, club, group training booking, Upstash, GitHub Actions scheduler, or ~/Downloads/ddx.
+description: Book and list DDX Fitness group trainings via mobile API (select city, find club, schedule, book by type/trainer/id, Sourcecraft/Upstash auto-book at T-24h). Use when user mentions DDX, ddxfitness, city, club, group training booking, Upstash, Sourcecraft, GitVerse, GitHub Actions, or ~/Downloads/ddx.
 ---
 
 # DDX Fitness booking
@@ -84,32 +84,30 @@ grep -q '^DDX_CLUB_ID=' .env && sed -i 's/^DDX_CLUB_ID=.*/DDX_CLUB_ID=146/' .env
 
 ## Recurrent auto-book (T−24h)
 
-Booking opens **exactly 24 hours before** class. Prefer **GitHub Actions** (`*/5` cron) + **Upstash Redis** state over PC `jobs watch`.
+Booking opens **exactly 24 hours before** class. Prefer **Sourcecraft** (`interval: 5m`) + **Upstash Redis** over GitHub Actions (WAF) and over PC `jobs watch`.
+
+Full Sourcecraft mirror + secrets checklist: [REFERENCE.md § Sourcecraft setup](REFERENCE.md#sourcecraft-setup-preferred).
 
 ### State (Upstash)
 
 Keys (REST Redis):
 
 - `ddx:job:{id}:last_booked_for` — ISO date already booked (skip that occurrence)
-- `ddx:lock:{id}:{date}` — short NX lock so overlapping GHA runs don’t double-POST
-- `ddx:secret:DDX_*` — refreshed tokens (GHA writes back after refresh)
+- `ddx:lock:{id}:{date}` — short NX lock so overlapping CI runs don’t double-POST
+- `ddx:secret:DDX_*` — refreshed tokens (`./ddx auth refresh`)
 
-Job definitions stay in committed `jobs.json`.
+Job definitions stay in committed `jobs.json`. Config files: `.sourcecraft/ci.yaml` (preferred), `.gitverse/workflows/ddx-autobook.yaml`, `.github/workflows/ddx-autobook.yml` (hosted runners blocked for DDX).
 
-### Upstash setup (once)
+### Quick setup
 
-1. Create a free Redis DB at https://console.upstash.com (no card).
-2. Copy **REST URL** + **REST TOKEN**.
-3. Put them in GitHub Actions secrets (and optionally local `.env`):
-   - `UPSTASH_REDIS_REST_URL`
-   - `UPSTASH_REDIS_REST_TOKEN`
-4. Also set GitHub secrets: `DDX_ACCESS_TOKEN`, `DDX_REFRESH_TOKEN`, optional `DDX_CLUB_ID` / `DDX_CITY_ID` / `DDX_SUBSCRIPTION_ID`.
-5. Push repo with `.github/workflows/ddx-autobook.yml` enabled.
+1. Upstash Redis → `UPSTASH_*` in `.env`.
+2. `./ddx auth refresh` (home/RU network).
+3. Mirror GitHub repo into Sourcecraft (private) → set the same secrets → ensure `.sourcecraft/ci.yaml` on `main`.
+4. Manual CI run once; leave `interval: 5m` schedule on.
 
-Local smoke (optional):
+Local smoke:
 
 ```bash
-# after UPSTASH_* in .env
 python3 -c 'import state; print(state.configured()); state.set_last_booked("test","2099-01-01"); print(state.get_last_booked("test"))'
 ./ddx jobs run
 ```
@@ -119,8 +117,8 @@ python3 -c 'import state; print(state.configured()); state.set_last_booked("test
 ```bash
 ./ddx jobs add --club 146 --weekday 0 --time 18:00 --type 'Пилатес'
 ./ddx jobs list
-./ddx jobs run          # book anything already due
-./ddx jobs watch        # PC must stay awake
+./ddx jobs run
+./ddx jobs watch
 ./ddx jobs remove --id abcd1234
 ```
 
@@ -132,5 +130,5 @@ Without Upstash, `last_booked_for` is stored only in `jobs.json`.
 2. If `.env` missing access token → auth before schedule/book (cities/clubs OK with guest).
 3. **Select city** then **find club** (section above) before schedule/book/jobs; persist `DDX_CITY_ID` + `DDX_CLUB_ID` with user OK.
 4. List with filters → book by `--timetable-id` or filters + `--yes`.
-5. For recurring auto-book → GHA + Upstash (section above); only use `jobs watch` if user insists on local.
+5. For recurring auto-book → Sourcecraft + Upstash ([REFERENCE.md](REFERENCE.md)); `jobs watch` only if user insists on local.
 6. API details: [REFERENCE.md](REFERENCE.md), full table: [ddx_api_endpoints_report.md](ddx_api_endpoints_report.md).

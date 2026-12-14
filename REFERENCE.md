@@ -63,14 +63,16 @@ Row fields: `id`, `club_start_time`, `booking_start_at`, `group_training.name`, 
 
 Open at `booking_start_at`, else `club_start_time - 24h` (naive timestamps treated as MSK).
 
-## Auto-book (GitHub Actions + Upstash)
+## Auto-book (CI + Upstash)
 
-Booking opens at **class start − 24h**. Cloud path: Actions cron every 5 minutes runs `./ddx jobs run`; state lives in **Upstash Redis** (not Windmill).
+Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** (Yandex, RU) every 5 minutes → `./ddx jobs run`. State lives in **Upstash Redis**.
 
 | Piece | Role |
 |---|---|
 | `jobs.json` | What to book (club, weekday, time, type/trainer) — committed |
-| `.github/workflows/ddx-autobook.yml` | `*/5` + `workflow_dispatch` → write `.env` from secrets → `jobs run` |
+| `.sourcecraft/ci.yaml` | `interval: 5m` → write `.env` from secrets → `jobs run` |
+| `.gitverse/workflows/ddx-autobook.yaml` | Optional GitVerse (GHA-like); cloud schedule min **15m** |
+| `.github/workflows/ddx-autobook.yml` | GitHub Actions — **WAF-blocked** for DDX API from hosted runners |
 | `state.py` | Upstash REST: last-booked, locks, refreshed tokens |
 | `jobs.py` | Due-window + match + book; treats “already booked” as success |
 
@@ -80,26 +82,65 @@ Booking opens at **class start − 24h**. Cloud path: Actions cron every 5 minut
 |---|---|
 | `ddx:job:{id}:last_booked_for` | ISO date of class already booked → skip that occurrence |
 | `ddx:lock:{id}:{date}` | `SET NX EX 120` — overlapping runs don’t double-POST |
-| `ddx:secret:DDX_ACCESS_TOKEN` / `DDX_REFRESH_TOKEN` | Live tokens after refresh (GHA has no durable `.env`) |
+| `ddx:secret:DDX_ACCESS_TOKEN` / `DDX_REFRESH_TOKEN` | Live tokens after `./ddx auth refresh` |
 
 Without `UPSTASH_*`, `last_booked_for` falls back to the field in `jobs.json` (local only).
 
-### GitHub secrets
+### Shared secrets (all CI hosts)
 
 Required: `DDX_ACCESS_TOKEN`, `DDX_REFRESH_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.  
 Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`.
 
-Create the Redis DB at https://console.upstash.com (free tier). Same `UPSTASH_*` can go in local `.env` (see `.env.example`).
+Create Redis at https://console.upstash.com (free). Same keys in local `.env` (see `.env.example`).
+
+### Sourcecraft setup (preferred)
+
+Platform: https://sourcecraft.dev · Free: 1000 CI min/mo, private repos, GitHub pull-mirror (≤5 private mirrors, sync ~2h).
+
+1. **Upstash** — create Redis → copy REST URL + token (or reuse existing).
+2. **Refresh DDX tokens on a home/RU network** (access JWT ~24h):
+
+```bash
+cd ~/Downloads/ddx
+./ddx auth refresh   # writes .env + Upstash when UPSTASH_* set
+```
+
+3. **Create / mirror the repo on Sourcecraft**
+   - UI → **Создать репозиторий** → **Перенести существующие** → **GitHub**.
+   - Auth with a GitHub PAT (`repo`; `read:org` if needed).
+   - Pick `cherepanov/ddx-fitness` (or your fork) → enable **зеркалирование** for ongoing branch sync.
+   - Visibility: **приватный**.
+   - Ensure `.sourcecraft/ci.yaml` is on the **default branch** (`main`). If the mirror is GitHub→Sourcecraft only, either push this file to GitHub first or add it on Sourcecraft after the first sync.
+4. **Secrets** — repo settings → secrets (names must match `${{ secrets.* }}` in `.sourcecraft/ci.yaml`):
+
+| Secret | Source |
+|--------|--------|
+| `DDX_ACCESS_TOKEN` | `.env` / `./ddx auth refresh` |
+| `DDX_REFRESH_TOKEN` | same |
+| `UPSTASH_REDIS_REST_URL` | Upstash console |
+| `UPSTASH_REDIS_REST_TOKEN` | Upstash console |
+| `DDX_CLUB_ID` / `DDX_CITY_ID` | optional |
+
+5. **Schedule** — already in `.sourcecraft/ci.yaml`:
+
+```yaml
+on:
+  schedule:
+    - workflows: ddx-autobook
+      interval: 5m
+```
+
+   The user who last edits the `schedule` block owns scheduled runs. Manual run: CI/CD UI → workflow `ddx-autobook`.
+6. **Smoke** — trigger once manually; expect `check_self: ok` and either `[]` or a booking report. If HTML `Access Blocked`, the runner IP is still WAF’d → fall back to local `jobs watch` or a self-hosted path.
+7. **Token hygiene** — before access JWT expires (~24h), from home: `./ddx auth refresh`, then update Sourcecraft secrets `DDX_ACCESS_TOKEN` / `DDX_REFRESH_TOKEN` (Upstash already updated by the CLI). Prefer reading tokens from Upstash inside the job when possible so only Upstash must stay fresh.
+
+Official refs: [migration / mirror](https://sourcecraft.dev/portal/docs/ru/sourcecraft/operations/migration), [schedule `on`](https://sourcecraft.dev/portal/docs/ru/sourcecraft/ci-cd-ref/on), [secrets](https://sourcecraft.dev/portal/docs/ru/sourcecraft/operations/secrets).
 
 ### Auth / WAF note
 
-**GitHub-hosted runners cannot reach DDX.** Both `auth.ddxfitness.ru` and `mobileapi.ddxfitness.ru` return HTML `Access Blocked` (WAF) from Actions IPs. Upstash + secrets work; the booking HTTP calls do not.
+**GitHub-hosted runners cannot reach DDX** (`Access Blocked` on auth + mobileapi). Sourcecraft/GitVerse RU runners are the intended cloud path; still verify with one manual run.
 
-Options that work:
-
-1. **Self-hosted runner** on a machine/network that can open the DDX app (home PC or RU VPS) — keep the same workflow, set `runs-on: self-hosted`.
-2. Local `./ddx jobs watch` / `./ddx jobs run` on that machine.
-3. Access tokens last ~24h; `./ddx auth refresh` writes `.env` + Upstash (still useless for hosted GHA API calls).
+Local fallback: `./ddx jobs watch` / `./ddx jobs run` on a machine that can open the DDX app.
 
 ### Local commands
 
@@ -109,4 +150,4 @@ Options that work:
 python3 -c 'import state; print(state.configured())'
 ```
 
-Agent-oriented setup steps: [SKILL.md](SKILL.md) § Recurrent auto-book.
+Agent-oriented steps: [SKILL.md](SKILL.md) § Recurrent auto-book.
