@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Minimal self-check — fails if core booking-window / match logic breaks."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import api
+import jobs
+import state
+
+MSK = timezone(timedelta(hours=3))
+
+
+def main() -> None:
+    start = datetime(2026, 12, 14, 18, 0, tzinfo=MSK)  # Monday
+    assert start.weekday() == 0
+    open_at = jobs.booking_open_at(start)
+    assert open_at == start - timedelta(hours=24)
+
+    nxt = jobs.next_occurrence(0, "18:00", after=datetime(2026, 12, 10, 12, 0, tzinfo=MSK))
+    assert nxt == start
+
+    row = {
+        "id": 42,
+        "club_start_time": start.isoformat(),
+        "booking_start_at": open_at.isoformat(),
+        "group_training": {"name": "Пилатес утро"},
+        "employee": {"first_name": "Анна", "last_name": "Иванова"},
+        "free_seats": 3,
+    }
+    assert api.row_id(row) == 42
+    assert api.match_row(row, workout_type="пилатес", trainer="иванова", time_hhmm="18:00")
+    assert not api.match_row(row, workout_type="йога")
+    s = api.summarize_row(row)
+    assert s["id"] == 42 and s["free_seats"] == 3
+
+    flat = api.flatten_timetables({"data": [{"time_tables": [row]}]})
+    assert flat == [row]
+
+    assert api.already_booked_response({"error": "already_booked"})
+    assert not api.already_booked_response({"_http_status": 200, "data": []})
+
+    assert state.last_booked_key("abc") == "ddx:job:abc:last_booked_for"
+    assert state.lock_key("abc", "2026-12-16") == "ddx:lock:abc:2026-12-16"
+
+    # report alignment: OTP default + filters wrapper exist
+    assert api.request_otp.__defaults__ is None  # kw-only
+    assert api.request_otp.__kwdefaults__["template"] == "authorization_code"
+    assert callable(api.training_agenda_filters)
+
+    print("check_self: ok")
+
+
+if __name__ == "__main__":
+    main()

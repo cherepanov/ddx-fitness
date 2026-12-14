@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""DDX Fitness CLI — auth, schedule, book, auto-book jobs."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import api
+import envfile
+import jobs as jobsmod
+import state as statemod
+
+MSK = timezone(timedelta(hours=3))
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(msg, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def dump(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def extract_tokens(resp: dict) -> dict[str, str]:
+    data = resp.get("data")
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        data = resp
+    out = {}
+    for src, dst in (
+        ("access_token", "DDX_ACCESS_TOKEN"),
+        ("accessToken", "DDX_ACCESS_TOKEN"),
+        ("refresh_token", "DDX_REFRESH_TOKEN"),
+        ("refreshToken", "DDX_REFRESH_TOKEN"),
+        ("verification_token", "DDX_VERIFICATION_TOKEN"),
+    ):
+        if data.get(src):
+            out[dst] = str(data[src])
+    # nested token object
+    tok = data.get("token") or data.get("tokens") or {}
+    if isinstance(tok, dict):
+        if tok.get("access_token") or tok.get("accessToken"):
+            out["DDX_ACCESS_TOKEN"] = str(tok.get("access_token") or tok.get("accessToken"))
+        if tok.get("refresh_token") or tok.get("refreshToken"):
+            out["DDX_REFRESH_TOKEN"] = str(tok.get("refresh_token") or tok.get("refreshToken"))
+    return out
+
+
+def ensure_access_token(*, refresh_if_needed: bool = True) -> str:
+    env = envfile.load()
+    # Prefer live tokens from Upstash (GHA refresh persists there).
+    if statemod.configured():
+        for k in ("DDX_ACCESS_TOKEN", "DDX_REFRESH_TOKEN"):
+            v = statemod.get_secret(k)
+            if v:
+                env[k] = v
+                envfile.save({k: v})
+
+    token = env.get("DDX_ACCESS_TOKEN")
+    needs_refresh = (not token) or (refresh_if_needed and token and api.jwt_expired(token))
+    if token and not needs_refresh:
+        return token
+    refresh = env.get("DDX_REFRESH_TOKEN")
+    if refresh_if_needed and refresh:
+        r = api.refresh_token(refresh)
+        toks = extract_tokens(r)
+        if "DDX_ACCESS_TOKEN" in toks:
+            envfile.save(toks)
+            if statemod.configured():
+                for k, v in toks.items():
+                    statemod.set_secret(k, v)
+            return toks["DDX_ACCESS_TOKEN"]
+        die(f"refresh failed: {r}")
+    if token and not refresh_if_needed:
+        return token
+    die("Not authenticated. Run: ./ddx auth password | ./ddx auth otp-request / otp-verify")
+
+
+def cmd_auth_status(_: argparse.Namespace) -> None:
+    env = envfile.load()
+    dump(
+        {
+            "env_file": str(envfile.ENV_PATH),
+            "has_access_token": bool(env.get("DDX_ACCESS_TOKEN")),
+            "has_refresh_token": bool(env.get("DDX_REFRESH_TOKEN")),
+            "has_guest_token": bool(env.get("DDX_GUEST_TOKEN")),
+            "phone": env.get("DDX_PHONE"),
+            "default_city_id": env.get("DDX_CITY_ID"),
+            "default_club_id": env.get("DDX_CLUB_ID"),
+            "subscription_id": env.get("DDX_SUBSCRIPTION_ID"),
+        }
+    )
+
+
+def cmd_auth_guest(_: argparse.Namespace) -> None:
+    env = envfile.load()
+    g = api.guest_token(env.get("DDX_GUEST_TOKEN"))
+    envfile.save({"DDX_GUEST_TOKEN": g})
+    print(g)
+
+
+def cmd_auth_password(ns: argparse.Namespace) -> None:
+    login = ns.login or envfile.get("DDX_PHONE") or envfile.get("DDX_LOGIN")
+    password = ns.password
+    if not login or not password:
+        die("Need --login/+phone and --password (or DDX_PHONE in .env)")
+    r = api.password_login(login, password)
+    dump(r)
+    toks = extract_tokens(r)
+    if not toks.get("DDX_ACCESS_TOKEN"):
+        die("Login response had no access_token — inspect JSON above")
+    save = dict(toks)
+    save["DDX_LOGIN"] = login
+    save["DDX_PHONE"] = login if str(login).startswith("+") else save.get("DDX_PHONE", "")
+    envfile.save({k: v for k, v in save.items() if v})
+    print(f"Saved tokens to {envfile.ENV_PATH}", file=sys.stderr)
+
+
+def cmd_auth_otp_request(ns: argparse.Namespace) -> None:
+    import time
+
+    phone = ns.phone or envfile.get("DDX_PHONE")
+    if not phone or not phone.startswith("+"):
+        die("Need E.164 phone like +79xxxxxxxxx (--phone or DDX_PHONE)")
+    env = envfile.load()
+    guest = env.get("DDX_GUEST_TOKEN") or api.guest_token()
+    envfile.save({"DDX_GUEST_TOKEN": guest, "DDX_PHONE": phone})
+
+    # App uses template=authorization_code (verified via mitm capture 2026-12-13).
+    template = ns.template or "authorization_code"
+    attempts = max(1, int(ns.retries))
+    delay = float(ns.retry_wait)
+    r: dict = {}
+    for i in range(attempts):
+        r = api.request_otp(guest, phone, message_type=ns.message_type, template=template)
+        err = r.get("error") or {}
+        if not err:
+            break
+        code = err.get("code")
+        if code == "rate_limit" and i + 1 < attempts:
+            print(
+                f"rate_limit; sleep {delay:.0f}s then retry ({i+1}/{attempts})",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+            continue
+        dump(r)
+        die(f"otp-request failed: {code}: {err.get('message')}")
+    dump(r)
+    toks = extract_tokens(r)
+    if toks:
+        envfile.save(toks)
+    print("SMS requested. Run: ./ddx auth otp-verify --code CODE", file=sys.stderr)
+
+
+def cmd_auth_otp_verify(ns: argparse.Namespace) -> None:
+    phone = ns.phone or envfile.get("DDX_PHONE")
+    if not phone:
+        die("Need --phone or DDX_PHONE")
+    env = envfile.load()
+    guest = env.get("DDX_GUEST_TOKEN") or api.guest_token()
+    r = api.verify_otp(guest, phone, ns.code, operation_type=ns.operation_type)
+    dump(r)
+    if r.get("error"):
+        err = r["error"]
+        die(f"otp-verify failed: {err.get('code')}: {err.get('message')}")
+    toks = extract_tokens(r)
+    if toks.get("DDX_ACCESS_TOKEN"):
+        envfile.save(toks)
+        print(f"Saved tokens to {envfile.ENV_PATH}", file=sys.stderr)
+        return
+    # App flow: /users/verify returns verification_token; exchange it via
+    # oauth/token type=verification_code for access+refresh (captured 2026-12-13).
+    vt = r.get("verification_token") or toks.get("DDX_VERIFICATION_TOKEN")
+    if vt:
+        if toks:
+            envfile.save(toks)
+        r2 = api.verification_code_login(str(vt))
+        dump(r2)
+        if r2.get("error"):
+            err = r2["error"]
+            die(f"verification_code exchange failed: {err.get('code')}: {err.get('message')}")
+        toks2 = extract_tokens(r2)
+        if toks2.get("DDX_ACCESS_TOKEN"):
+            envfile.save(toks2)
+            print(f"Saved tokens to {envfile.ENV_PATH}", file=sys.stderr)
+            return
+        die("No access_token in oauth response; inspect JSON above")
+    if toks:
+        envfile.save(toks)
+    die("No access_token in response; inspect JSON above")
+
+
+def cmd_auth_refresh(_: argparse.Namespace) -> None:
+    env = envfile.load()
+    rt = env.get("DDX_REFRESH_TOKEN")
+    if not rt:
+        die("No DDX_REFRESH_TOKEN in .env")
+    r = api.refresh_token(rt)
+    dump(r)
+    toks = extract_tokens(r)
+    if not toks.get("DDX_ACCESS_TOKEN"):
+        die("refresh failed")
+    envfile.save(toks)
+
+
+def default_range(ns: argparse.Namespace) -> tuple[str, str]:
+    if ns.date:
+        return ns.date, ns.date
+    d0 = ns.date_from or date.today().isoformat()
+    d1 = ns.date_to or (date.today() + timedelta(days=ns.days)).isoformat()
+    return d0, d1
+
+
+def fetch_rows(ns: argparse.Namespace) -> list[dict]:
+    token = ensure_access_token()
+    club = ns.club or envfile.get("DDX_CLUB_ID")
+    if not club:
+        die("Need --club or DDX_CLUB_ID in .env")
+    d0, d1 = default_range(ns)
+    # Legacy /group_training_time_tables now 404s; app uses /training-agenda.
+    payload = api.schedule_agenda(token, int(club), d0, d1, user_id=api.jwt_user_id(token))
+    if not api.api_ok(payload):
+        # try refresh once
+        env = envfile.load()
+        if env.get("DDX_REFRESH_TOKEN"):
+            rr = api.refresh_token(env["DDX_REFRESH_TOKEN"])
+            toks = extract_tokens(rr)
+            if toks.get("DDX_ACCESS_TOKEN"):
+                envfile.save(toks)
+                token = toks["DDX_ACCESS_TOKEN"]
+                payload = api.schedule_agenda(token, int(club), d0, d1, user_id=api.jwt_user_id(token))
+    if not api.api_ok(payload):
+        die(f"schedule error: {payload}")
+    rows = api.flatten_timetables(payload)
+    return [
+        r
+        for r in rows
+        if api.match_row(r, workout_type=ns.type, trainer=ns.trainer, time_hhmm=ns.time)
+    ]
+
+
+def token_for_clubs() -> str:
+    """Catalog works with guest; prefer user access token when present."""
+    env = envfile.load()
+    if env.get("DDX_ACCESS_TOKEN") or env.get("DDX_REFRESH_TOKEN"):
+        return ensure_access_token()
+    guest = env.get("DDX_GUEST_TOKEN") or api.guest_token()
+    if guest != env.get("DDX_GUEST_TOKEN"):
+        envfile.save({"DDX_GUEST_TOKEN": guest})
+    return guest
+
+
+def cmd_cities(_: argparse.Namespace) -> None:
+    rows = api.cities(token_for_clubs())
+    dump(
+        [
+            {"id": c.get("id"), "name": c.get("name"), "time_zone": c.get("time_zone")}
+            for c in rows
+            if not c.get("is_deleted")
+        ]
+    )
+
+
+def resolve_city_id(*, city_id: int | None = None, city: str | None = None) -> int | None:
+    """Prefer explicit --city-id, then --city name via /cities, then DDX_CITY_ID."""
+    if city_id is not None:
+        return city_id
+    city_q = (city or "").strip().lower()
+    if city_q:
+        for c in api.cities(token_for_clubs()):
+            if c.get("is_deleted"):
+                continue
+            name = str(c.get("name") or "")
+            if city_q == name.lower() or city_q in name.lower():
+                return int(c["id"])
+        return None
+    raw = envfile.get("DDX_CITY_ID")
+    return int(raw) if raw else None
+
+
+def cmd_clubs(ns: argparse.Namespace) -> None:
+    city_q = (ns.city or "").strip().lower()
+    city_id = resolve_city_id(city_id=ns.city_id, city=ns.city)
+    rows = api.clubs(token_for_clubs(), city_id=city_id)
+    out = []
+    for c in rows:
+        city = c.get("city") or {}
+        city_name = ""
+        city_obj_id = None
+        if isinstance(city, dict):
+            city_name = str(city.get("name") or city.get("title") or "")
+            city_obj_id = city.get("id")
+        elif city:
+            city_name = str(city)
+        name = str(c.get("name") or "")
+        if city_q and city_id is None and city_q not in city_name.lower() and city_q not in name.lower():
+            continue
+        out.append(
+            {
+                "id": c.get("id"),
+                "name": name,
+                "short_name": c.get("short_name"),
+                "city": city_name,
+                "city_id": city_obj_id,
+                "street": c.get("street") or "",
+            }
+        )
+    dump(out)
+
+
+def cmd_schedule(ns: argparse.Namespace) -> None:
+    rows = fetch_rows(ns)
+    dump([api.summarize_row(r) for r in rows])
+
+
+def cmd_tiny(ns: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    params = {}
+    if ns.id is not None:
+        params["id"] = ns.id
+    for raw in ns.param or []:
+        if "=" not in raw:
+            die(f"Bad --param {raw!r}; want key=value")
+        k, v = raw.split("=", 1)
+        params[k] = v
+    dump(api.tiny_timetable(token, **params))
+
+
+def cmd_agenda(ns: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    params = {}
+    for raw in ns.param or []:
+        if "=" not in raw:
+            die(f"Bad --param {raw!r}; want key=value")
+        k, v = raw.split("=", 1)
+        params[k] = v
+    dump(api.training_agenda(token, **params))
+
+
+def cmd_agenda_filters(_: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    dump(api.training_agenda_filters(token))
+
+
+def cmd_cancel(ns: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    r = api.cancel_booking(token, int(ns.timetable_id))
+    dump(r)
+    if not api.api_ok(r):
+        err = r.get("error") or {}
+        die(f"cancel failed: {err.get('code')}: {err.get('message')}")
+
+
+def cmd_book(ns: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    sub = ns.subscription or envfile.get("DDX_SUBSCRIPTION_ID")
+    sub_id = int(sub) if sub else None
+
+    if ns.timetable_id:
+        r = api.book(token, int(ns.timetable_id), sub_id)
+        dump(r)
+        return
+
+    rows = fetch_rows(ns)
+    if not rows:
+        die("No matching class to book")
+    if len(rows) > 1 and not ns.yes:
+        dump([api.summarize_row(r) for r in rows])
+        die("Multiple matches; pass --yes to book the first, or --timetable-id")
+    tid = api.row_id(rows[0])
+    if tid is None:
+        die(f"Could not read timetable id from row: {rows[0]}")
+    # wait until booking opens if requested
+    if ns.wait_open:
+        open_at = api.row_booking_open(rows[0])
+        if open_at:
+            import time
+
+            while datetime.now(tz=timezone.utc) < open_at:
+                time.sleep(0.05)
+    r = api.book(token, tid, sub_id)
+    dump({"timetable_id": tid, "row": api.summarize_row(rows[0]), "response": r})
+
+
+def cmd_jobs_list(_: argparse.Namespace) -> None:
+    from dataclasses import asdict
+
+    dump([asdict(j) for j in jobsmod.load_jobs()])
+
+
+def cmd_jobs_add(ns: argparse.Namespace) -> None:
+    club = ns.club or envfile.get("DDX_CLUB_ID")
+    if not club:
+        die("Need --club or DDX_CLUB_ID")
+    if ns.weekday is None or not ns.time:
+        die("Need --weekday 0-6 (Mon=0) and --time HH:MM")
+    if not ns.type and not ns.trainer:
+        die("Need at least --type or --trainer for recurrent match")
+    job = jobsmod.add_job(
+        club_id=int(club),
+        weekday=int(ns.weekday),
+        time_hhmm=ns.time,
+        workout_type=ns.type,
+        trainer=ns.trainer,
+        note=ns.note or "",
+    )
+    open_at, start = jobsmod.due_window(job)  # type: ignore[misc]
+    dump(
+        {
+            "job": job.__dict__,
+            "next_class": start.isoformat() if start else None,
+            "book_at": open_at.isoformat() if open_at else None,
+        }
+    )
+
+
+def cmd_jobs_remove(ns: argparse.Namespace) -> None:
+    ok = jobsmod.remove_job(ns.id)
+    dump({"removed": ok, "id": ns.id})
+
+
+def cmd_jobs_run(_: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    sub = envfile.get("DDX_SUBSCRIPTION_ID")
+    reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
+    dump(reports)
+
+
+def cmd_jobs_watch(_: argparse.Namespace) -> None:
+    sub = envfile.get("DDX_SUBSCRIPTION_ID")
+    sub_id = int(sub) if sub else None
+    print("Watching jobs… Ctrl+C to stop. Books at class_start-24h.", file=sys.stderr)
+    jobsmod.watch_forever(ensure_access_token, subscription_id=sub_id)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="ddx", description="DDX Fitness schedule/booking CLI")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    auth = sub.add_parser("auth", help="Authentication")
+    auth_sub = auth.add_subparsers(dest="auth_cmd", required=True)
+    auth_sub.add_parser("status").set_defaults(func=cmd_auth_status)
+    auth_sub.add_parser("guest").set_defaults(func=cmd_auth_guest)
+    ap = auth_sub.add_parser("password")
+    ap.add_argument("--login")
+    ap.add_argument("--password", required=True)
+    ap.set_defaults(func=cmd_auth_password)
+    ar = auth_sub.add_parser("otp-request")
+    ar.add_argument("--phone")
+    ar.add_argument("--message-type", default="sms")
+    ar.add_argument(
+        "--template",
+        default="authorization_code",
+        help="Notify template (app default: authorization_code; captured live 2026-12-13)",
+    )
+    ar.add_argument("--retries", type=int, default=6, help="Retries on rate_limit")
+    ar.add_argument("--retry-wait", type=float, default=60.0, help="Seconds between rate_limit retries")
+    ar.set_defaults(func=cmd_auth_otp_request)
+
+    av = auth_sub.add_parser("otp-verify")
+    av.add_argument("--phone")
+    av.add_argument("--code", required=True)
+    av.add_argument("--operation-type", default="authorization")
+    av.set_defaults(func=cmd_auth_otp_verify)
+    auth_sub.add_parser("refresh").set_defaults(func=cmd_auth_refresh)
+
+    sub.add_parser("cities", help="List cities (guest OK)").set_defaults(func=cmd_cities)
+
+    clubs_p = sub.add_parser("clubs", help="List clubs (guest OK); filter with --city / --city-id")
+    clubs_p.add_argument("--city", help="City name (resolves via /cities) or club-name substring")
+    clubs_p.add_argument("--city-id", type=int, help="Filter GET /clubs?city_id=")
+    clubs_p.set_defaults(func=cmd_clubs)
+
+    sch = sub.add_parser("schedule", help="List group trainings")
+    sch.add_argument("--club", type=int)
+    sch.add_argument("--date")
+    sch.add_argument("--date-from")
+    sch.add_argument("--date-to")
+    sch.add_argument("--days", type=int, default=7)
+    sch.add_argument("--type", help="Workout type substring")
+    sch.add_argument("--trainer", help="Trainer name substring")
+    sch.add_argument("--time", help="HH:MM filter")
+    sch.set_defaults(func=cmd_schedule)
+
+    bk = sub.add_parser("book", help="Book one class")
+    bk.add_argument("--timetable-id", type=int)
+    bk.add_argument("--club", type=int)
+    bk.add_argument("--date")
+    bk.add_argument("--date-from")
+    bk.add_argument("--date-to")
+    bk.add_argument("--days", type=int, default=7)
+    bk.add_argument("--type")
+    bk.add_argument("--trainer")
+    bk.add_argument("--time")
+    bk.add_argument("--subscription")
+    bk.add_argument("--yes", action="store_true")
+    bk.add_argument("--wait-open", action="store_true", help="Wait until booking_start (T-24h) then book")
+    bk.set_defaults(func=cmd_book)
+
+    cn = sub.add_parser("cancel", help="Cancel booking by timetable id")
+    cn.add_argument("--timetable-id", type=int, required=True)
+    cn.set_defaults(func=cmd_cancel)
+
+    ty = sub.add_parser("tiny", help="GET /tiny/group_training_time_table")
+    ty.add_argument("--id", type=int, help="timetable id query param")
+    ty.add_argument("--param", action="append", help="extra query key=value (repeatable)")
+    ty.set_defaults(func=cmd_tiny)
+
+    ag = sub.add_parser("agenda", help="GET /training-agenda")
+    ag.add_argument("--param", action="append", help="query key=value (repeatable)")
+    ag.set_defaults(func=cmd_agenda)
+
+    sub.add_parser("agenda-filters", help="GET /training-agenda/filters").set_defaults(
+        func=cmd_agenda_filters
+    )
+
+    j = sub.add_parser("jobs", help="Recurrent auto-book at T-24h")
+    jsub = j.add_subparsers(dest="jobs_cmd", required=True)
+    jsub.add_parser("list").set_defaults(func=cmd_jobs_list)
+    ja = jsub.add_parser("add")
+    ja.add_argument("--club", type=int)
+    ja.add_argument("--weekday", type=int, help="Mon=0 .. Sun=6")
+    ja.add_argument("--time", help="HH:MM MSK")
+    ja.add_argument("--type")
+    ja.add_argument("--trainer")
+    ja.add_argument("--note", default="")
+    ja.set_defaults(func=cmd_jobs_add)
+    jr = jsub.add_parser("remove")
+    jr.add_argument("--id", required=True)
+    jr.set_defaults(func=cmd_jobs_remove)
+    jsub.add_parser("run").set_defaults(func=cmd_jobs_run)
+    jsub.add_parser("watch").set_defaults(func=cmd_jobs_watch)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    ns = parser.parse_args(argv)
+    ns.func(ns)
+
+
+if __name__ == "__main__":
+    main()

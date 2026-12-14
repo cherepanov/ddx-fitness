@@ -1,0 +1,14 @@
+[
+  {
+    "id": "example01",
+    "club_id": 553,
+    "weekday": 1,
+    "time_hhmm": "08:00",
+    "workout_type": "YOGA",
+    "trainer": "Макеева Диана",
+    "enabled": true,
+    "last_booked_for": null,
+    "note": "Example — copy to jobs.json or edit in place for GHA",
+    "created_at": "2026-12-13T00:00:00+03:00"
+  }
+]

@@ -1,0 +1,22 @@
+# secrets / local env
+.env
+.env.*
+!.env.example
+.tokens.json
+
+# runtime / IDE
+*.pyc
+__pycache__/
+jobs.log
+.idea/
+
+# mitm / lab captures (certs, sessions, phone dumps) — never publish
+ddx-netlab/
+ddx-netlab-phone/
+captures/
+certs/
+session.txt
+*.pem
+*.key
+*.p12
+*.jks
