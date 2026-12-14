@@ -13,10 +13,12 @@ on:
     - workflows: ddx-autobook
       interval: 5m
       description: Poll due bookings every 5 minutes
-    # Alternative (same idea as GHA cron):
-    # - workflows: ddx-autobook
-    #   cron: "*/5 * * * *"
-    #   description: Every 5 minutes (cron)
+  # Allows manual / API triggers from the CI UI
+  push:
+    - workflows: ddx-autobook
+      filter:
+        branches: [main]
+        paths: [".sourcecraft/ci.yaml", "ddx", "jobs.py", "jobs.json", "api.py", "state.py"]
 
 workflows:
   ddx-autobook:
@@ -31,7 +33,6 @@ workflows:
               DDX_REFRESH_TOKEN: ${{ secrets.DDX_REFRESH_TOKEN }}
               DDX_CLUB_ID: ${{ secrets.DDX_CLUB_ID }}
               DDX_CITY_ID: ${{ secrets.DDX_CITY_ID }}
-              DDX_SUBSCRIPTION_ID: ${{ secrets.DDX_SUBSCRIPTION_ID }}
               UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
               UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
             script:
@@ -45,7 +46,6 @@ workflows:
                     "DDX_REFRESH_TOKEN",
                     "DDX_CLUB_ID",
                     "DDX_CITY_ID",
-                    "DDX_SUBSCRIPTION_ID",
                     "UPSTASH_REDIS_REST_URL",
                     "UPSTASH_REDIS_REST_TOKEN",
                 ]
