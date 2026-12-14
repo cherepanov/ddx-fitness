@@ -41,13 +41,25 @@ def _resolve_ipv4(host: str) -> str:
     return infos[0][4][0]
 
 
+class _TelegramHTTPSConnection(http.client.HTTPSConnection):
+    """Connect to an IPv4 literal with SNI/Host for api.telegram.org."""
+
+    def __init__(self, ip: str, *, timeout: float, context: ssl.SSLContext):
+        super().__init__(ip, 443, timeout=timeout, context=context)
+        self._server_hostname = _TG_HOST
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self.host, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self._server_hostname)
+
+
 def _api(method: str, *, http_timeout: float = 30, **params: Any) -> dict[str, Any]:
-    """POST to Bot API over IPv4 (Host header), avoiding AAAA unreachable paths."""
+    """POST to Bot API over IPv4 + SNI (avoids AAAA unreachable / IP cert mismatch)."""
     body = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}).encode()
     path = f"/bot{bot_token()}/{method}"
     ip = _resolve_ipv4(_TG_HOST)
     ctx = ssl.create_default_context()
-    conn = http.client.HTTPSConnection(ip, 443, timeout=http_timeout, context=ctx)
+    conn = _TelegramHTTPSConnection(ip, timeout=http_timeout, context=ctx)
     try:
         conn.request(
             "POST",
