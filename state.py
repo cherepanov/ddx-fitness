@@ -141,3 +141,29 @@ def get_tg_offset() -> int:
 
 def set_tg_offset(offset: int) -> None:
     _cmd("SET", tg_offset_key(), str(offset))
+
+
+TG_INBOX = "ddx:tg:inbox"
+TG_OUTBOX = "ddx:tg:outbox"
+
+
+def tg_inbox_push(raw: str) -> None:
+    _cmd("RPUSH", TG_INBOX, raw)
+
+
+def tg_inbox_pop() -> str | None:
+    if not configured():
+        return None
+    v = _cmd("LPOP", TG_INBOX)
+    return str(v) if v is not None else None
+
+
+def tg_outbox_push(raw: str) -> None:
+    _cmd("RPUSH", TG_OUTBOX, raw)
+
+
+def tg_outbox_pop() -> str | None:
+    if not configured():
+        return None
+    v = _cmd("LPOP", TG_OUTBOX)
+    return str(v) if v is not None else None

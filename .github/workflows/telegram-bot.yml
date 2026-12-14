@@ -19,6 +19,8 @@ jobs:
       - name: Process Telegram commands
         env:
           DDX_HTTP_LOG: "0"
+          # Queue /bookings+/cancel for Sourcecraft (GHA often WAF-blocked on DDX).
+          DDX_TG_QUEUE_DDX: "1"
           DDX_ACCESS_TOKEN: ${{ secrets.DDX_ACCESS_TOKEN }}
           DDX_REFRESH_TOKEN: ${{ secrets.DDX_REFRESH_TOKEN }}
           DDX_CLUB_ID: ${{ secrets.DDX_CLUB_ID }}
@@ -31,7 +33,7 @@ jobs:
           set -eu
           umask 077
           : > .env
-          for k in DDX_HTTP_LOG DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID \
+          for k in DDX_HTTP_LOG DDX_TG_QUEUE_DDX DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID \
                    UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
             eval "v=\${$k-}"
             if [ -n "$v" ]; then

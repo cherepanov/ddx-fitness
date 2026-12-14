@@ -85,6 +85,9 @@ Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** 
 | `ddx:lock:{id}:{date}` | `SET NX EX 120` — overlapping runs don’t double-POST |
 | `ddx:notify:{id}:{date}:{1d\|3h\|1h}` | Reminder dedupe (NX) until class |
 | `ddx:secret:DDX_ACCESS_TOKEN` / `DDX_REFRESH_TOKEN` | Live tokens after `./ddx auth refresh` |
+| `ddx:tg:update_offset` | Telegram getUpdates offset |
+| `ddx:tg:inbox` | Queued `/bookings` `/cancel` from GHA → Sourcecraft |
+| `ddx:tg:outbox` | Replies / book-failure texts → GHA Telegram flush |
 
 Without `UPSTASH_*` (or if `ddx:jobs` is missing), jobs load from `jobs.json`.
 

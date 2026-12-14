@@ -53,7 +53,9 @@ def main() -> None:
     assert parsed[0].id == "t" and parsed[0].club_id == 1
 
     assert state.booking_tid_key("j1", "2026-12-15") == "ddx:job:j1:timetable:2026-12-15"
+    assert state.TG_INBOX == "ddx:tg:inbox" and state.TG_OUTBOX == "ddx:tg:outbox"
     assert "cancel" in bot.HELP
+    assert "/bookings" in bot._DDX_CMDS
 
     assert notify.notify_key("j1", "2026-12-15", "1h") == "ddx:notify:j1:2026-12-15:1h"
     assert [o for o, _ in notify.REMINDERS] == ["1d", "3h", "1h"]

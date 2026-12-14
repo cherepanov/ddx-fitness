@@ -20,3 +20,8 @@ session.txt
 *.key
 *.p12
 *.jks
+
+# Telegram serverless local state / secrets
+telegram-bot/node_modules/
+telegram-bot/.tgcloud/
+telegram-bot/tgcloud/lib/secrets.js

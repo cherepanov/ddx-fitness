@@ -2,6 +2,7 @@
 """Telegram inbound commands via getUpdates (no Serverless)."""
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta
 from typing import Any
@@ -18,13 +19,23 @@ HELP = """DDX commands:
 /jobs — scheduled auto-book jobs
 /ping — liveness
 
-Commands are handled on the next CI poll (~15m) or via ./ddx bot once"""
+GHA polls Telegram; /bookings+/cancel run on Sourcecraft via Upstash queue."""
+
+# Commands that hit mobileapi.ddxfitness.ru (GHA is often WAF-blocked).
+_DDX_CMDS = frozenset({"/bookings", "/cancel"})
+
+
+def queue_ddx_cmds() -> bool:
+    return os.environ.get("DDX_TG_QUEUE_DDX", "").strip() in ("1", "true", "yes")
 
 
 def _resolve_tid(token: str, job: jobs.Job, class_start: datetime) -> int | None:
     day = class_start.astimezone(jobs.MSK).date()
     stored = state.get_booking_tid(job.id, day.isoformat())
     if stored is not None:
+        # 0 = cancelled for this date (keep last_booked so auto-book won't rebook).
+        if stored <= 0:
+            return None
         return stored
     payload = api.schedule_agenda(
         token,
@@ -124,8 +135,7 @@ def cancel_booking(token: str, *, n: int | None = None, timetable_id: int | None
             r = api.cancel_booking(token, timetable_id)
             if api.api_ok(r):
                 return f"Cancelled timetable {timetable_id}."
-            err = r.get("error") or {}
-            return f"Cancel failed: {err.get('code')}: {err.get('message')}"
+            return _cancel_fail(r)
     else:
         return "Usage: /cancel <n> or /cancel <timetable_id>"
 
@@ -133,14 +143,23 @@ def cancel_booking(token: str, *, n: int | None = None, timetable_id: int | None
     tid = int(target["timetable_id"])
     r = api.cancel_booking(token, tid)
     if not api.api_ok(r):
-        err = r.get("error") or {}
-        return f"Cancel failed: {err.get('code')}: {err.get('message')}"
-    state.del_booking_tid(str(target["job_id"]), str(target["class_date"]))
-    # Keep last_booked_for so auto-book does not immediately re-book.
+        return _cancel_fail(r)
+    # Sentinel 0 = cancelled; keep last_booked_for so auto-book does not re-book.
+    state.set_booking_tid(str(target["job_id"]), str(target["class_date"]), 0)
     return (
         f"Cancelled #{target['n']} {target.get('workout_type')} "
         f"{target['class_start'].strftime('%Y-%m-%d %H:%M')} (id={tid})."
     )
+
+
+def _cancel_fail(r: dict[str, Any]) -> str:
+    err = r.get("error") if isinstance(r.get("error"), dict) else {}
+    code = err.get("code") if err else None
+    msg = err.get("message") if err else None
+    if not code and not msg:
+        raw = str(r.get("raw") or r.get("data") or "")[:180]
+        return f"Cancel failed: HTTP {r.get('_http_status')} {raw or r}"
+    return f"Cancel failed: {code}: {msg}"
 
 
 def format_jobs_list() -> str:
@@ -198,12 +217,20 @@ def handle_text(token: str, text: str) -> str:
     return f"Unknown command.\n{HELP}"
 
 
+def _cmd_name(text: str) -> str:
+    parts = text.strip().split()
+    if not parts:
+        return ""
+    return parts[0].split("@", 1)[0].lower()
+
+
 def process_updates(token: str) -> list[dict[str, Any]]:
     """Drain Telegram getUpdates for the allowed chat; reply in-place.
 
     Safe to call from CI: network errors are returned, not raised.
     Note: Sourcecraft runners often cannot reach api.telegram.org — use
     GitHub Actions `telegram-bot` workflow or `./ddx bot once` locally.
+    With DDX_TG_QUEUE_DDX=1, /bookings+/cancel go to Upstash for Sourcecraft.
     """
     if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
         return [{"ok": False, "skipped": "DDX_SKIP_TG_COMMANDS"}]
@@ -231,9 +258,57 @@ def process_updates(token: str) -> list[dict[str, Any]]:
         if str(chat.get("id")) != allowed:
             continue
         try:
-            reply = handle_text(token, text)
+            cmd = _cmd_name(text)
+            if queue_ddx_cmds() and cmd in _DDX_CMDS:
+                state.tg_inbox_push(json.dumps({"chat_id": str(chat.get("id")), "text": text}, ensure_ascii=False))
+                reply = "Queued — Sourcecraft will run it; result on next Telegram poll (~5m)."
+            else:
+                reply = handle_text(token, text)
             telegram.send(reply, chat_id=str(chat.get("id")))
             handled.append({"ok": True, "update_id": uid, "text": text, "reply": reply[:200]})
         except Exception as e:
             handled.append({"ok": False, "update_id": uid, "text": text, "error": str(e)})
     return handled
+
+
+def drain_inbox(token: str) -> list[dict[str, Any]]:
+    """Execute queued DDX Telegram commands (Sourcecraft). Replies go to outbox."""
+    if not state.configured():
+        return [{"ok": False, "skipped": "upstash_unconfigured"}]
+    out: list[dict[str, Any]] = []
+    while True:
+        raw = state.tg_inbox_pop()
+        if raw is None:
+            break
+        try:
+            item = json.loads(raw)
+            text = str(item.get("text") or "")
+            chat_id = str(item.get("chat_id") or telegram.allowed_chat_id())
+            reply = handle_text(token, text)
+            state.tg_outbox_push(json.dumps({"chat_id": chat_id, "text": reply}, ensure_ascii=False))
+            out.append({"ok": True, "text": text, "reply": reply[:200]})
+        except Exception as e:
+            out.append({"ok": False, "raw": str(raw)[:120], "error": str(e)})
+    return out
+
+
+def flush_outbox() -> list[dict[str, Any]]:
+    """Send queued Telegram replies (GHA / local)."""
+    if not telegram.configured() or not state.configured():
+        return [{"ok": False, "skipped": "telegram_or_upstash_unconfigured"}]
+    if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
+        return [{"ok": False, "skipped": "DDX_SKIP_TG_COMMANDS"}]
+    sent: list[dict[str, Any]] = []
+    while True:
+        raw = state.tg_outbox_pop()
+        if raw is None:
+            break
+        try:
+            item = json.loads(raw)
+            chat_id = str(item.get("chat_id") or telegram.allowed_chat_id())
+            text = str(item.get("text") or "")
+            telegram.send(text, chat_id=chat_id)
+            sent.append({"ok": True, "reply": text[:200]})
+        except Exception as e:
+            sent.append({"ok": False, "raw": str(raw)[:120], "error": str(e)})
+    return sent

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -459,6 +460,8 @@ def cmd_jobs_run(_: argparse.Namespace) -> None:
     sub = envfile.get("DDX_SUBSCRIPTION_ID")
     # Commands first so a later book failure still leaves chat responsive when TG works.
     tg_cmds = bot.process_updates(token)
+    # GHA queues /bookings+/cancel here; Sourcecraft drains against DDX → outbox.
+    tg_inbox = bot.drain_inbox(token)
     reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
     tg_fail: list = []
     tg_remind: list = []
@@ -467,10 +470,29 @@ def cmd_jobs_run(_: argparse.Namespace) -> None:
         tg_remind = notify.run_reminders()
     except Exception as e:
         tg_fail = [{"ok": False, "error": str(e)}]
+    # When TG is skipped on Sourcecraft, park failure texts for GHA outbox flush.
+    if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
+        for report in reports:
+            if report.get("ok") or report.get("skipped") == "locked":
+                continue
+            try:
+                statemod.tg_outbox_push(
+                    json.dumps(
+                        {"chat_id": "", "text": notify.format_failure(report)},
+                        ensure_ascii=False,
+                    )
+                )
+            except Exception:
+                pass
     dump(
         {
             "reports": reports,
-            "telegram": {"failures": tg_fail, "reminders": tg_remind, "commands": tg_cmds},
+            "telegram": {
+                "failures": tg_fail,
+                "reminders": tg_remind,
+                "commands": tg_cmds,
+                "inbox": tg_inbox,
+            },
         }
     )
     # Fail CI when a due job was attempted and did not succeed (skip locks are ok).
@@ -496,7 +518,7 @@ def cmd_notify(_: argparse.Namespace) -> None:
 
 def cmd_bot_once(_: argparse.Namespace) -> None:
     token = ensure_access_token()
-    dump({"commands": bot.process_updates(token)})
+    dump({"commands": bot.process_updates(token), "outbox": bot.flush_outbox()})
 
 
 def cmd_jobs_watch(_: argparse.Namespace) -> None:
