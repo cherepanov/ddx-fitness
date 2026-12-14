@@ -93,14 +93,13 @@ Create the Redis DB at https://console.upstash.com (free tier). Same `UPSTASH_*`
 
 ### Auth / WAF note
 
-`auth.ddxfitness.ru` often returns **Access Blocked** from GitHub-hosted runner IPs. Access tokens last ~24h (`ttl`). Keep them fresh from a network that can reach auth:
+**GitHub-hosted runners cannot reach DDX.** Both `auth.ddxfitness.ru` and `mobileapi.ddxfitness.ru` return HTML `Access Blocked` (WAF) from Actions IPs. Upstash + secrets work; the booking HTTP calls do not.
 
-```bash
-./ddx auth refresh   # writes .env + Upstash (GHA reads Upstash first)
-# optionally also: gh secret set DDX_ACCESS_TOKEN <…> / DDX_REFRESH_TOKEN
-```
+Options that work:
 
-GHA must **not** call refresh when the access JWT is still valid. If Actions fails with WAF HTML, refresh locally and re-run the workflow.
+1. **Self-hosted runner** on a machine/network that can open the DDX app (home PC or RU VPS) — keep the same workflow, set `runs-on: self-hosted`.
+2. Local `./ddx jobs watch` / `./ddx jobs run` on that machine.
+3. Access tokens last ~24h; `./ddx auth refresh` writes `.env` + Upstash (still useless for hosted GHA API calls).
 
 ### Local commands
 

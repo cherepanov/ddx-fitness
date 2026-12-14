@@ -457,6 +457,10 @@ def cmd_jobs_run(_: argparse.Namespace) -> None:
     sub = envfile.get("DDX_SUBSCRIPTION_ID")
     reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
     dump(reports)
+    # Fail CI when a due job was attempted and did not succeed (skip locks are ok).
+    failed = [r for r in reports if not r.get("ok") and r.get("skipped") != "locked"]
+    if failed:
+        die(f"{len(failed)} due job(s) failed", code=1)
 
 
 def cmd_jobs_watch(_: argparse.Namespace) -> None:
