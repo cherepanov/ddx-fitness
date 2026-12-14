@@ -4,12 +4,25 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
 import envfile
+
+# Prefer IPv4 — many runners resolve AAAA first and get "Network is unreachable".
+_orig_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_first_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    if isinstance(host, str) and host.endswith("telegram.org"):
+        family = socket.AF_INET
+    return _orig_getaddrinfo(host, port, family, type, proto, flags)
+
+
+socket.getaddrinfo = _ipv4_first_getaddrinfo  # type: ignore[assignment]
 
 
 def _env(name: str) -> str:
