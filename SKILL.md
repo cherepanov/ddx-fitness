@@ -84,7 +84,7 @@ grep -q '^DDX_CLUB_ID=' .env && sed -i 's/^DDX_CLUB_ID=.*/DDX_CLUB_ID=146/' .env
 
 ## Recurrent auto-book (T−24h)
 
-Booking opens **exactly 24 hours before** class. Prefer **Sourcecraft** (`interval: 5m`) + **Upstash Redis** over GitHub Actions (WAF) and over PC `jobs watch`.
+Booking opens **exactly 24 hours before** class. Prefer **Sourcecraft** (`interval: 15m`) + **Upstash Redis** over GitHub Actions (WAF) and over PC `jobs watch`.
 
 Full Sourcecraft mirror + secrets checklist: [REFERENCE.md § Sourcecraft setup](REFERENCE.md#sourcecraft-setup-preferred).
 
@@ -103,7 +103,7 @@ Job definitions stay in committed `jobs.json`. Config: `.sourcecraft/ci.yaml` (p
 1. Upstash Redis → `UPSTASH_*` in `.env`.
 2. `./ddx auth refresh` (home/RU network).
 3. Mirror GitHub repo into Sourcecraft (private) → set the same secrets → ensure `.sourcecraft/ci.yaml` on `main`.
-4. Manual CI run once; leave `interval: 5m` schedule on.
+4. Manual CI run once; leave `interval: 15m` schedule on.
 
 Local smoke:
 

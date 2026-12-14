@@ -11,8 +11,8 @@
 on:
   schedule:
     - workflows: ddx-autobook
-      interval: 5m
-      description: Poll due bookings every 5 minutes
+      interval: 15m
+      description: Poll due bookings every 15 minutes
   push:
     - workflows: ddx-autobook
       filter:

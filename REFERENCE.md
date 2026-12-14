@@ -65,12 +65,12 @@ Open at `booking_start_at`, else `club_start_time - 24h` (naive timestamps treat
 
 ## Auto-book (CI + Upstash)
 
-Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** (Yandex, RU) every 5 minutes → `./ddx jobs run`. State lives in **Upstash Redis**.
+Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** (Yandex, RU) every 15 minutes → `./ddx jobs run`. State lives in **Upstash Redis**.
 
 | Piece | Role |
 |---|---|
 | `jobs.json` | What to book (club, weekday, time, type/trainer) — committed |
-| `.sourcecraft/ci.yaml` | `interval: 5m` → write `.env` from secrets → `jobs run` |
+| `.sourcecraft/ci.yaml` | `interval: 15m` → write `.env` from secrets → `jobs run` |
 | `.gitverse/workflows/ddx-autobook.yaml` | Optional GitVerse (GHA-like); cloud schedule min **15m** |
 | `state.py` | Upstash REST: last-booked, locks, refreshed tokens |
 | `jobs.py` | Due-window + match + book; treats “already booked” as success |
@@ -126,7 +126,7 @@ cd ~/Downloads/ddx
 on:
   schedule:
     - workflows: ddx-autobook
-      interval: 5m
+      interval: 15m
 ```
 
    The user who last edits the `schedule` block owns scheduled runs. Manual run: CI/CD UI → workflow `ddx-autobook`.

@@ -23,7 +23,7 @@ cp .env.example .env   # then ./ddx auth …
 1. Free Redis at [Upstash](https://console.upstash.com) → REST URL + token  
 2. `./ddx auth refresh` (from a network that can reach DDX)  
 3. Mirror this repo into [Sourcecraft](https://sourcecraft.dev) (GitHub → private mirror)  
-4. Set secrets → keep `.sourcecraft/ci.yaml` on `main` (`interval: 5m`)
+4. Set secrets → keep `.sourcecraft/ci.yaml` on `main` (`interval: 15m`)
 
 Step-by-step: [REFERENCE.md § Sourcecraft setup](REFERENCE.md#sourcecraft-setup-preferred).
 
