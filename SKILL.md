@@ -19,7 +19,7 @@ cd ~/Downloads/ddx
 ./ddx auth status
 ```
 
-Never paste passwords into chat; use CLI flags/env only. Refresh: `./ddx auth refresh`.
+Never paste passwords into chat; use CLI flags/env only. Refresh: `./ddx auth refresh` (also writes Upstash when `UPSTASH_*` set — needed because GitHub-hosted runners are often WAF-blocked on `auth.ddxfitness.ru`; access JWT ~24h).
 
 ## Select city → find club
 

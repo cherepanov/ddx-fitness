@@ -91,10 +91,22 @@ Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`.
 
 Create the Redis DB at https://console.upstash.com (free tier). Same `UPSTASH_*` can go in local `.env` (see `.env.example`).
 
+### Auth / WAF note
+
+`auth.ddxfitness.ru` often returns **Access Blocked** from GitHub-hosted runner IPs. Access tokens last ~24h (`ttl`). Keep them fresh from a network that can reach auth:
+
+```bash
+./ddx auth refresh   # writes .env + Upstash (GHA reads Upstash first)
+# optionally also: gh secret set DDX_ACCESS_TOKEN <…> / DDX_REFRESH_TOKEN
+```
+
+GHA must **not** call refresh when the access JWT is still valid. If Actions fails with WAF HTML, refresh locally and re-run the workflow.
+
 ### Local commands
 
 ```bash
 ./ddx jobs list|add|remove|run|watch
+./ddx auth refresh
 python3 -c 'import state; print(state.configured())'
 ```
 

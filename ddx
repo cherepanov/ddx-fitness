@@ -55,9 +55,22 @@ def extract_tokens(resp: dict) -> dict[str, str]:
     return out
 
 
+def _persist_tokens(toks: dict[str, str]) -> None:
+    envfile.save(toks)
+    if statemod.configured():
+        for k, v in toks.items():
+            if v:
+                statemod.set_secret(k, v)
+
+
+def _looks_like_waf(r: dict) -> bool:
+    raw = str(r.get("raw") or "")
+    return "Access Blocked" in raw or "Access to resource was blocked" in raw
+
+
 def ensure_access_token(*, refresh_if_needed: bool = True) -> str:
     env = envfile.load()
-    # Prefer live tokens from Upstash (GHA refresh persists there).
+    # Prefer live tokens from Upstash (GHA cannot always reach auth.ddxfitness.ru).
     if statemod.configured():
         for k in ("DDX_ACCESS_TOKEN", "DDX_REFRESH_TOKEN"):
             v = statemod.get_secret(k)
@@ -74,11 +87,13 @@ def ensure_access_token(*, refresh_if_needed: bool = True) -> str:
         r = api.refresh_token(refresh)
         toks = extract_tokens(r)
         if "DDX_ACCESS_TOKEN" in toks:
-            envfile.save(toks)
-            if statemod.configured():
-                for k, v in toks.items():
-                    statemod.set_secret(k, v)
+            _persist_tokens(toks)
             return toks["DDX_ACCESS_TOKEN"]
+        if _looks_like_waf(r):
+            die(
+                "DDX auth WAF blocked this IP (common on GitHub-hosted runners). "
+                "From a home/RU network run: ./ddx auth refresh  # writes Upstash + .env"
+            )
         die(f"refresh failed: {r}")
     if token and not refresh_if_needed:
         return token
@@ -210,7 +225,15 @@ def cmd_auth_refresh(_: argparse.Namespace) -> None:
     toks = extract_tokens(r)
     if not toks.get("DDX_ACCESS_TOKEN"):
         die("refresh failed")
-    envfile.save(toks)
+    # Always persist new refresh_token too — DDX rotates it; old one 403s.
+    if r.get("refresh_token") and not toks.get("DDX_REFRESH_TOKEN"):
+        toks["DDX_REFRESH_TOKEN"] = str(r["refresh_token"])
+    _persist_tokens(toks)
+    print(
+        f"Saved tokens to {envfile.ENV_PATH}"
+        + (" + Upstash" if statemod.configured() else ""),
+        file=sys.stderr,
+    )
 
 
 def default_range(ns: argparse.Namespace) -> tuple[str, str]:
