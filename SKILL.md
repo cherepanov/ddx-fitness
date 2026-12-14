@@ -95,6 +95,7 @@ Keys (REST Redis):
 - `ddx:jobs` — scheduled job defs (primary; `./ddx jobs add/remove`)
 - `ddx:job:{id}:last_booked_for` — ISO date already booked (skip that occurrence)
 - `ddx:lock:{id}:{date}` — short NX lock so overlapping CI runs don’t double-POST
+- `ddx:notify:{id}:{date}:{1d|3h|1h}` — Telegram reminder dedupe
 - `ddx:secret:DDX_*` — refreshed tokens (`./ddx auth refresh`)
 
 Jobs live in Upstash when configured; `jobs.json` is fallback only (`[]` in git, see `jobs.example.json`). Config: `.sourcecraft/ci.yaml` (preferred); optional `.gitverse/workflows/ddx-autobook.yaml`. GitHub Actions disabled (WAF).

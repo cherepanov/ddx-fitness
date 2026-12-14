@@ -4,6 +4,7 @@
 #
 # Secrets (repo settings): DDX_ACCESS_TOKEN, DDX_REFRESH_TOKEN,
 #   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
 #   optional DDX_CLUB_ID, DDX_CITY_ID, DDX_SUBSCRIPTION_ID
 #
 # Manual run: src run trigger ddx-autobook
@@ -17,7 +18,17 @@ on:
     - workflows: ddx-autobook
       filter:
         branches: [main]
-        paths: [".sourcecraft/ci.yaml", "ddx", "jobs.py", "jobs.json", "api.py", "state.py"]
+        paths:
+          [
+            ".sourcecraft/ci.yaml",
+            "ddx",
+            "jobs.py",
+            "jobs.json",
+            "api.py",
+            "state.py",
+            "notify.py",
+            "telegram.py",
+          ]
 
 workflows:
   ddx-autobook:
@@ -34,6 +45,8 @@ workflows:
               DDX_CITY_ID: ${{ secrets.DDX_CITY_ID }}
               UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
               UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+              TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+              TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
             script:
               - |
                 set -eu
@@ -47,7 +60,7 @@ workflows:
                 done
                 umask 077
                 : > .env
-                for k in DDX_HTTP_LOG DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN; do
+                for k in DDX_HTTP_LOG DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
                   eval "v=\${$k-}"
                   if [ -n "$v" ]; then
                     printf '%s=%s\n' "$k" "$v" >> .env
@@ -57,3 +70,4 @@ workflows:
                 python3 -c 'import jobs; print(f"jobs: {jobs.jobs_source()} n={len(jobs.load_jobs())}")'
                 chmod +x ./ddx
                 ./ddx jobs run
+

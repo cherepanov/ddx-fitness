@@ -83,6 +83,7 @@ Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** 
 | `ddx:jobs` | JSON array of job defs (`./ddx jobs add/remove` writes here when Upstash set) |
 | `ddx:job:{id}:last_booked_for` | ISO date of class already booked → skip that occurrence |
 | `ddx:lock:{id}:{date}` | `SET NX EX 120` — overlapping runs don’t double-POST |
+| `ddx:notify:{id}:{date}:{1d\|3h\|1h}` | Reminder dedupe (NX) until class |
 | `ddx:secret:DDX_ACCESS_TOKEN` / `DDX_REFRESH_TOKEN` | Live tokens after `./ddx auth refresh` |
 
 Without `UPSTASH_*` (or if `ddx:jobs` is missing), jobs load from `jobs.json`.
@@ -90,7 +91,7 @@ Without `UPSTASH_*` (or if `ddx:jobs` is missing), jobs load from `jobs.json`.
 ### Shared secrets (all CI hosts)
 
 Required: `DDX_ACCESS_TOKEN`, `DDX_REFRESH_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.  
-Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`.
+Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (1d/3h/1h reminders + book-failure alerts via `./ddx jobs run`).
 
 Create Redis at https://console.upstash.com (free). Same keys in local `.env` (see `.env.example`).
 

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import api
 import jobs
+import notify
 import state
 
 MSK = timezone(timedelta(hours=3))
@@ -49,6 +50,22 @@ def main() -> None:
         [{"id": "t", "club_id": 1, "weekday": 0, "time_hhmm": "10:00"}]
     )
     assert parsed[0].id == "t" and parsed[0].club_id == 1
+
+    assert notify.notify_key("j1", "2026-12-15", "1h") == "ddx:notify:j1:2026-12-15:1h"
+    assert [o for o, _ in notify.REMINDERS] == ["1d", "3h", "1h"]
+    fake = {
+        "job_id": "j1",
+        "club_id": 553,
+        "workout_type": "YOGA",
+        "trainer": "Test",
+        "class_start": start,
+        "status": "scheduled",
+        "note": "",
+    }
+    assert "1h to training" in notify.format_reminder(fake, "1h")
+    assert "Booking failed" in notify.format_failure(
+        {"job_id": "j1", "class_start": start.isoformat(), "stage": "book", "row": {}, "response": {"error": {"code": "x", "message": "y"}}}
+    )
 
     # report alignment: OTP default + filters wrapper exist
     assert api.request_otp.__defaults__ is None  # kw-only

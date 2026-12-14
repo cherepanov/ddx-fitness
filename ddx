@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 import api
 import envfile
 import jobs as jobsmod
+import notify
 import state as statemod
 
 MSK = timezone(timedelta(hours=3))
@@ -456,11 +457,28 @@ def cmd_jobs_run(_: argparse.Namespace) -> None:
     token = ensure_access_token()
     sub = envfile.get("DDX_SUBSCRIPTION_ID")
     reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
-    dump(reports)
+    tg_fail = notify.notify_book_failures(reports)
+    tg_remind = notify.run_reminders()
+    dump({"reports": reports, "telegram": {"failures": tg_fail, "reminders": tg_remind}})
     # Fail CI when a due job was attempted and did not succeed (skip locks are ok).
     failed = [r for r in reports if not r.get("ok") and r.get("skipped") != "locked"]
     if failed:
         die(f"{len(failed)} due job(s) failed", code=1)
+
+
+def cmd_notify(_: argparse.Namespace) -> None:
+    dump(
+        {
+            "reminders": notify.run_reminders(),
+            "upcoming": [
+                {
+                    **{k: v for k, v in ev.items() if k != "class_start"},
+                    "class_start": ev["class_start"].isoformat(),
+                }
+                for ev in notify.upcoming_scheduled()
+            ],
+        }
+    )
 
 
 def cmd_jobs_watch(_: argparse.Namespace) -> None:
@@ -473,6 +491,11 @@ def cmd_jobs_watch(_: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ddx", description="DDX Fitness schedule/booking CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser(
+        "notify",
+        help="Telegram reminders for upcoming scheduled jobs (1d/3h/1h)",
+    ).set_defaults(func=cmd_notify)
 
     auth = sub.add_parser("auth", help="Authentication")
     auth_sub = auth.add_subparsers(dest="auth_cmd", required=True)
