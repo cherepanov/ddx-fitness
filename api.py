@@ -350,28 +350,31 @@ def book(
     user_id: int | None = None,
 ) -> dict[str, Any]:
     # Captured app body (2026-12-13): flat fields + envelope embedded in body.
+    # user_id is required — without it API returns 403 group_training_register_own.
+    uid = user_id if user_id is not None else jwt_user_id(token)
     body: dict[str, Any] = {
         "group_training_time_table_id": group_training_time_table_id,
         "booking_status": "booked",
         "cancel_blockers": False,
     }
+    if uid is not None:
+        body["user_id"] = uid
     if user_subscription_id is not None:
         body["user_subscription_id"] = user_subscription_id
-    if user_id is not None:
-        body["user_id"] = user_id
     return req(f"{MOBILE}/v2/group_training_users?{qs()}", method="POST", token=token, body=body, embed_session=True)
 
 
 def cancel_booking(token: str, timetable_id: int, *, user_id: int | None = None) -> dict[str, Any]:
     # Captured app flow (2026-12-13): POST (not DELETE) to group_training_users
     # with booking_status="cancelled", cancel_blockers=true.
+    uid = user_id if user_id is not None else jwt_user_id(token)
     body: dict[str, Any] = {
         "group_training_time_table_id": timetable_id,
         "booking_status": "cancelled",
         "cancel_blockers": True,
     }
-    if user_id is not None:
-        body["user_id"] = user_id
+    if uid is not None:
+        body["user_id"] = uid
     return req(f"{MOBILE}/v2/group_training_users?{qs()}", method="POST", token=token, body=body, embed_session=True)
 
 
