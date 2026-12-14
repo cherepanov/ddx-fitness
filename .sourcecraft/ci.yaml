@@ -6,14 +6,13 @@
 #   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
 #   optional DDX_CLUB_ID, DDX_CITY_ID, DDX_SUBSCRIPTION_ID
 #
-# Manual run: CI/CD → workflow `ddx-autobook`. Must live on default branch.
+# Manual run: src run trigger ddx-autobook
 
 on:
   schedule:
     - workflows: ddx-autobook
       interval: 5m
       description: Poll due bookings every 5 minutes
-  # Allows manual / API triggers from the CI UI
   push:
     - workflows: ddx-autobook
       filter:
@@ -37,31 +36,23 @@ workflows:
               UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
             script:
               - |
-                set -euo pipefail
-                python3 - <<'PY'
-                import os
-                from pathlib import Path
-                keys = [
-                    "DDX_ACCESS_TOKEN",
-                    "DDX_REFRESH_TOKEN",
-                    "DDX_CLUB_ID",
-                    "DDX_CITY_ID",
-                    "UPSTASH_REDIS_REST_URL",
-                    "UPSTASH_REDIS_REST_TOKEN",
-                ]
-                lines = ["DDX_HTTP_LOG=0"]
-                missing = []
-                for k in keys:
-                    v = os.environ.get(k) or ""
-                    if k.startswith("UPSTASH_") or k in ("DDX_ACCESS_TOKEN", "DDX_REFRESH_TOKEN"):
-                        if not v:
-                            missing.append(k)
-                    if v:
-                        lines.append(f"{k}={v}")
-                if missing:
-                    raise SystemExit(f"missing required secrets: {', '.join(missing)}")
-                Path(".env").write_text("\n".join(lines) + "\n")
-                PY
+                set -eu
+                required="DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN"
+                for k in $required; do
+                  eval "v=\${$k-}"
+                  if [ -z "$v" ]; then
+                    echo "missing required secret: $k" >&2
+                    exit 1
+                  fi
+                done
+                umask 077
+                : > .env
+                for k in DDX_HTTP_LOG DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN; do
+                  eval "v=\${$k-}"
+                  if [ -n "$v" ]; then
+                    printf '%s=%s\n' "$k" "$v" >> .env
+                  fi
+                done
                 python3 check_self.py
                 chmod +x ./ddx
                 ./ddx jobs run
