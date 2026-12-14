@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import api
+import bot
 import envfile
 import jobs as jobsmod
 import notify
@@ -459,7 +460,13 @@ def cmd_jobs_run(_: argparse.Namespace) -> None:
     reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
     tg_fail = notify.notify_book_failures(reports)
     tg_remind = notify.run_reminders()
-    dump({"reports": reports, "telegram": {"failures": tg_fail, "reminders": tg_remind}})
+    tg_cmds = bot.process_updates(token)
+    dump(
+        {
+            "reports": reports,
+            "telegram": {"failures": tg_fail, "reminders": tg_remind, "commands": tg_cmds},
+        }
+    )
     # Fail CI when a due job was attempted and did not succeed (skip locks are ok).
     failed = [r for r in reports if not r.get("ok") and r.get("skipped") != "locked"]
     if failed:
@@ -481,6 +488,11 @@ def cmd_notify(_: argparse.Namespace) -> None:
     )
 
 
+def cmd_bot_once(_: argparse.Namespace) -> None:
+    token = ensure_access_token()
+    dump({"commands": bot.process_updates(token)})
+
+
 def cmd_jobs_watch(_: argparse.Namespace) -> None:
     sub = envfile.get("DDX_SUBSCRIPTION_ID")
     sub_id = int(sub) if sub else None
@@ -496,6 +508,12 @@ def build_parser() -> argparse.ArgumentParser:
         "notify",
         help="Telegram reminders for upcoming scheduled jobs (1d/3h/1h)",
     ).set_defaults(func=cmd_notify)
+
+    b = sub.add_parser("bot", help="Telegram inbound commands (getUpdates)")
+    bsub = b.add_subparsers(dest="bot_cmd", required=True)
+    bsub.add_parser("once", help="Process pending Telegram commands once").set_defaults(
+        func=cmd_bot_once
+    )
 
     auth = sub.add_parser("auth", help="Authentication")
     auth_sub = auth.add_subparsers(dest="auth_cmd", required=True)

@@ -97,3 +97,47 @@ def get_jobs_json() -> str | None:
 
 def set_jobs_json(raw: str) -> None:
     _cmd("SET", JOBS_KEY, raw)
+
+
+def booking_tid_key(job_id: str, class_date: str) -> str:
+    return f"ddx:job:{job_id}:timetable:{class_date}"
+
+
+def get_booking_tid(job_id: str, class_date: str) -> int | None:
+    if not configured():
+        return None
+    v = _cmd("GET", booking_tid_key(job_id, class_date))
+    if v is None:
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def set_booking_tid(job_id: str, class_date: str, timetable_id: int) -> None:
+    _cmd("SET", booking_tid_key(job_id, class_date), str(timetable_id))
+
+
+def del_booking_tid(job_id: str, class_date: str) -> None:
+    if not configured():
+        return
+    _cmd("DEL", booking_tid_key(job_id, class_date))
+
+
+def tg_offset_key() -> str:
+    return "ddx:tg:update_offset"
+
+
+def get_tg_offset() -> int:
+    if not configured():
+        return 0
+    v = _cmd("GET", tg_offset_key())
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def set_tg_offset(offset: int) -> None:
+    _cmd("SET", tg_offset_key(), str(offset))

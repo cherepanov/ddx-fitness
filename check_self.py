@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import api
+import bot
 import jobs
 import notify
 import state
@@ -50,6 +51,9 @@ def main() -> None:
         [{"id": "t", "club_id": 1, "weekday": 0, "time_hhmm": "10:00"}]
     )
     assert parsed[0].id == "t" and parsed[0].club_id == 1
+
+    assert state.booking_tid_key("j1", "2026-12-15") == "ddx:job:j1:timetable:2026-12-15"
+    assert "cancel" in bot.HELP
 
     assert notify.notify_key("j1", "2026-12-15", "1h") == "ddx:notify:j1:2026-12-15:1h"
     assert [o for o, _ in notify.REMINDERS] == ["1d", "3h", "1h"]

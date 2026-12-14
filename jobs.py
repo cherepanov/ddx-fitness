@@ -230,6 +230,9 @@ def run_due_jobs(token: str, *, lead_seconds: float = 0.5, subscription_id: int 
         reports.append(report)
         if report.get("ok"):
             _mark_booked(job, class_date)
+            tid = report.get("timetable_id")
+            if tid is not None and state.configured():
+                state.set_booking_tid(job.id, class_date, int(tid))
             changed = True
     if changed:
         save_jobs(jobs)  # mirror last_booked_for locally; Redis is source of truth when configured

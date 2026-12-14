@@ -91,7 +91,7 @@ Without `UPSTASH_*` (or if `ddx:jobs` is missing), jobs load from `jobs.json`.
 ### Shared secrets (all CI hosts)
 
 Required: `DDX_ACCESS_TOKEN`, `DDX_REFRESH_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.  
-Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (1d/3h/1h reminders + book-failure alerts via `./ddx jobs run`).
+Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (reminders + book-failure alerts + `/bookings` `/cancel` via getUpdates in `./ddx jobs run`).
 
 Create Redis at https://console.upstash.com (free). Same keys in local `.env` (see `.env.example`).
 

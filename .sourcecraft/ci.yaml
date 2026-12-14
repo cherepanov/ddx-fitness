@@ -28,6 +28,7 @@ on:
             "state.py",
             "notify.py",
             "telegram.py",
+            "bot.py",
           ]
 
 workflows:
