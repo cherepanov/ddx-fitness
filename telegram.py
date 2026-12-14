@@ -80,11 +80,30 @@ def _api(method: str, *, http_timeout: float = 30, **params: Any) -> dict[str, A
         conn.close()
 
 
-def send(text: str, *, chat_id: str | None = None) -> dict[str, Any]:
+def send(
+    text: str,
+    *,
+    chat_id: str | None = None,
+    reply_markup: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     chat = chat_id or allowed_chat_id()
     if not chat:
         raise RuntimeError("TELEGRAM_CHAT_ID required")
-    return _api("sendMessage", chat_id=chat, text=text, disable_web_page_preview="1")
+    params: dict[str, Any] = {
+        "chat_id": chat,
+        "text": text,
+        "disable_web_page_preview": "1",
+    }
+    if reply_markup is not None:
+        params["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
+    return _api("sendMessage", **params)
+
+
+def answer_callback_query(callback_query_id: str, *, text: str | None = None) -> dict[str, Any]:
+    params: dict[str, Any] = {"callback_query_id": callback_query_id}
+    if text:
+        params["text"] = text
+    return _api("answerCallbackQuery", **params)
 
 
 def get_updates(*, offset: int = 0, long_poll: int = 0) -> list[dict[str, Any]]:
@@ -94,7 +113,7 @@ def get_updates(*, offset: int = 0, long_poll: int = 0) -> list[dict[str, Any]]:
         http_timeout=max(30, long_poll + 10),
         offset=offset,
         timeout=long_poll,
-        allowed_updates=json.dumps(["message"]),
+        allowed_updates=json.dumps(["message", "callback_query"]),
     )
     if not r.get("ok"):
         raise RuntimeError(f"getUpdates failed: {r}")

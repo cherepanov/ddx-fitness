@@ -56,6 +56,10 @@ def main() -> None:
     assert state.TG_INBOX == "ddx:tg:inbox" and state.TG_OUTBOX == "ddx:tg:outbox"
     assert "cancel" in bot.HELP
     assert "/bookings" in bot._DDX_CMDS
+    assert bot.normalize_text("Bookings") == "/bookings"
+    assert bot.main_keyboard()["keyboard"][0][0]["text"] == "Bookings"
+    assert bot.cancel_inline_keyboard([{"n": 1}])["inline_keyboard"][0][0]["callback_data"] == "c:1"
+    assert bot.cancel_inline_keyboard([]) is None
 
     assert notify.notify_key("j1", "2026-12-15", "1h") == "ddx:notify:j1:2026-12-15:1h"
     assert [o for o, _ in notify.REMINDERS] == ["1d", "3h", "1h"]

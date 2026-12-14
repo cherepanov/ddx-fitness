@@ -19,7 +19,25 @@ HELP = """DDX commands:
 /jobs — scheduled auto-book jobs
 /ping — liveness
 
-GHA polls Telegram; /bookings+/cancel run on Sourcecraft via Upstash queue."""
+Use the menu buttons or /commands. Local timer polls ~1m."""
+
+BOT_COMMANDS = [
+    {"command": "help", "description": "Help + menu"},
+    {"command": "bookings", "description": "Upcoming bookings"},
+    {"command": "cancel", "description": "Cancel booking #n"},
+    {"command": "jobs", "description": "Scheduled jobs"},
+    {"command": "ping", "description": "Liveness"},
+]
+
+# Reply-keyboard labels → slash commands
+_MENU_LABELS = {
+    "bookings": "/bookings",
+    "cancel": "/cancel",
+    "jobs": "/jobs",
+    "help": "/help",
+    "ping": "/ping",
+    "menu": "/help",
+}
 
 # Commands that hit mobileapi.ddxfitness.ru (GHA is often WAF-blocked).
 _DDX_CMDS = frozenset({"/bookings", "/cancel"})
@@ -27,6 +45,47 @@ _DDX_CMDS = frozenset({"/bookings", "/cancel"})
 
 def queue_ddx_cmds() -> bool:
     return os.environ.get("DDX_TG_QUEUE_DDX", "").strip() in ("1", "true", "yes")
+
+
+def main_keyboard() -> dict[str, Any]:
+    return {
+        "keyboard": [
+            [{"text": "Bookings"}, {"text": "Cancel"}],
+            [{"text": "Jobs"}, {"text": "Help"}],
+        ],
+        "resize_keyboard": True,
+        "is_persistent": True,
+    }
+
+
+def cancel_inline_keyboard(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not rows:
+        return None
+    lines: list[list[dict[str, str]]] = []
+    row: list[dict[str, str]] = []
+    for r in rows[:8]:
+        row.append({"text": f"Cancel #{r['n']}", "callback_data": f"c:{r['n']}"})
+        if len(row) == 2:
+            lines.append(row)
+            row = []
+    if row:
+        lines.append(row)
+    return {"inline_keyboard": lines}
+
+
+def ensure_bot_commands() -> None:
+    try:
+        telegram.set_my_commands(BOT_COMMANDS)
+    except Exception:
+        pass
+
+
+def normalize_text(text: str) -> str:
+    t = text.strip()
+    if not t:
+        return t
+    mapped = _MENU_LABELS.get(t.lower())
+    return mapped if mapped else t
 
 
 def _resolve_tid(token: str, job: jobs.Job, class_start: datetime) -> int | None:
@@ -175,53 +234,65 @@ def format_jobs_list() -> str:
     return "\n".join(lines)
 
 
-def handle_text(token: str, text: str) -> str:
-    parts = text.strip().split()
+def handle(token: str, text: str) -> tuple[str, dict[str, Any] | None]:
+    """Return (reply_text, optional Telegram reply_markup)."""
+    text = normalize_text(text)
+    parts = text.split()
     if not parts:
-        return HELP
+        ensure_bot_commands()
+        return HELP, main_keyboard()
     cmd = parts[0].split("@", 1)[0].lower()
     if cmd in ("/start", "/help"):
-        try:
-            telegram.set_my_commands(
-                [
-                    {"command": "help", "description": "Help"},
-                    {"command": "bookings", "description": "Upcoming bookings"},
-                    {"command": "cancel", "description": "Cancel booking #n"},
-                    {"command": "jobs", "description": "Scheduled jobs"},
-                    {"command": "ping", "description": "Liveness"},
-                ]
-            )
-        except Exception:
-            pass
-        return HELP
+        ensure_bot_commands()
+        return HELP, main_keyboard()
     if cmd == "/ping":
-        return "pong"
+        return "pong", None
     if cmd == "/jobs":
-        return format_jobs_list()
+        return format_jobs_list(), None
     if cmd == "/bookings":
-        return format_bookings(list_upcoming_bookings(token))
+        rows = list_upcoming_bookings(token)
+        return format_bookings(rows), cancel_inline_keyboard(rows)
     if cmd == "/cancel":
+        rows = list_upcoming_bookings(token)
         if len(parts) < 2:
-            return "Usage: /cancel <n> or /cancel <timetable_id>\n" + format_bookings(
-                list_upcoming_bookings(token)
-            )
+            body = "Tap a button or /cancel <n>\n" + format_bookings(rows)
+            return body, cancel_inline_keyboard(rows)
         raw = parts[1]
         try:
             num = int(raw)
         except ValueError:
-            return "Need a number (list index or timetable id)."
-        rows = list_upcoming_bookings(token)
+            return "Need a number (list index or timetable id).", cancel_inline_keyboard(rows)
         if any(r["n"] == num for r in rows):
-            return cancel_booking(token, n=num)
-        return cancel_booking(token, timetable_id=num)
-    return f"Unknown command.\n{HELP}"
+            return cancel_booking(token, n=num), None
+        return cancel_booking(token, timetable_id=num), None
+    return f"Unknown command.\n{HELP}", main_keyboard()
+
+
+def handle_text(token: str, text: str) -> str:
+    """Compat: text-only reply."""
+    return handle(token, text)[0]
+
+
+def handle_callback(token: str, data: str) -> tuple[str, dict[str, Any] | None]:
+    data = (data or "").strip()
+    if data.startswith("c:"):
+        try:
+            n = int(data[2:])
+        except ValueError:
+            return "Bad cancel button.", None
+        return cancel_booking(token, n=n), None
+    return "Unknown button.", main_keyboard()
 
 
 def _cmd_name(text: str) -> str:
-    parts = text.strip().split()
+    parts = normalize_text(text).split()
     if not parts:
         return ""
     return parts[0].split("@", 1)[0].lower()
+
+
+def _send_reply(chat_id: str, text: str, markup: dict[str, Any] | None = None) -> None:
+    telegram.send(text, chat_id=chat_id, reply_markup=markup)
 
 
 def process_updates(token: str) -> list[dict[str, Any]]:
@@ -250,24 +321,62 @@ def process_updates(token: str) -> list[dict[str, Any]]:
         except Exception as e:
             handled.append({"update_id": uid, "ok": False, "error": f"offset: {e}"})
             continue
-        msg = upd.get("message") or {}
-        chat = msg.get("chat") or {}
-        text = (msg.get("text") or "").strip()
-        if not text:
-            continue
-        if str(chat.get("id")) != allowed:
-            continue
         try:
+            cq = upd.get("callback_query")
+            if cq:
+                chat = (cq.get("message") or {}).get("chat") or {}
+                if str(chat.get("id")) != allowed:
+                    continue
+                data = str(cq.get("data") or "")
+                cmd_like = f"/cancel {data[2:]}" if data.startswith("c:") else data
+                if queue_ddx_cmds() and data.startswith("c:"):
+                    state.tg_inbox_push(
+                        json.dumps(
+                            {"chat_id": str(chat.get("id")), "text": cmd_like},
+                            ensure_ascii=False,
+                        )
+                    )
+                    reply, markup = (
+                        "Queued — Sourcecraft will run it; result within ~15m (SC) + next TG poll.",
+                        None,
+                    )
+                else:
+                    reply, markup = handle_callback(token, data)
+                try:
+                    telegram.answer_callback_query(str(cq.get("id") or ""))
+                except Exception:
+                    pass
+                _send_reply(str(chat.get("id")), reply, markup)
+                handled.append(
+                    {"ok": True, "update_id": uid, "text": f"callback:{data}", "reply": reply[:200]}
+                )
+                continue
+
+            msg = upd.get("message") or {}
+            chat = msg.get("chat") or {}
+            text = (msg.get("text") or "").strip()
+            if not text:
+                continue
+            if str(chat.get("id")) != allowed:
+                continue
             cmd = _cmd_name(text)
             if queue_ddx_cmds() and cmd in _DDX_CMDS:
-                state.tg_inbox_push(json.dumps({"chat_id": str(chat.get("id")), "text": text}, ensure_ascii=False))
-                reply = "Queued — Sourcecraft will run it; result within ~15m (SC) + next TG poll."
+                state.tg_inbox_push(
+                    json.dumps(
+                        {"chat_id": str(chat.get("id")), "text": normalize_text(text)},
+                        ensure_ascii=False,
+                    )
+                )
+                reply, markup = (
+                    "Queued — Sourcecraft will run it; result within ~15m (SC) + next TG poll.",
+                    None,
+                )
             else:
-                reply = handle_text(token, text)
-            telegram.send(reply, chat_id=str(chat.get("id")))
+                reply, markup = handle(token, text)
+            _send_reply(str(chat.get("id")), reply, markup)
             handled.append({"ok": True, "update_id": uid, "text": text, "reply": reply[:200]})
         except Exception as e:
-            handled.append({"ok": False, "update_id": uid, "text": text, "error": str(e)})
+            handled.append({"ok": False, "update_id": uid, "error": str(e)})
     return handled
 
 
@@ -284,8 +393,11 @@ def drain_inbox(token: str) -> list[dict[str, Any]]:
             item = json.loads(raw)
             text = str(item.get("text") or "")
             chat_id = str(item.get("chat_id") or telegram.allowed_chat_id())
-            reply = handle_text(token, text)
-            state.tg_outbox_push(json.dumps({"chat_id": chat_id, "text": reply}, ensure_ascii=False))
+            reply, markup = handle(token, text)
+            payload: dict[str, Any] = {"chat_id": chat_id, "text": reply}
+            if markup is not None:
+                payload["reply_markup"] = markup
+            state.tg_outbox_push(json.dumps(payload, ensure_ascii=False))
             out.append({"ok": True, "text": text, "reply": reply[:200]})
         except Exception as e:
             out.append({"ok": False, "raw": str(raw)[:120], "error": str(e)})
@@ -307,7 +419,10 @@ def flush_outbox() -> list[dict[str, Any]]:
             item = json.loads(raw)
             chat_id = str(item.get("chat_id") or telegram.allowed_chat_id())
             text = str(item.get("text") or "")
-            telegram.send(text, chat_id=chat_id)
+            markup = item.get("reply_markup")
+            if markup is not None and not isinstance(markup, dict):
+                markup = None
+            _send_reply(chat_id, text, markup)
             sent.append({"ok": True, "reply": text[:200]})
         except Exception as e:
             sent.append({"ok": False, "raw": str(raw)[:120], "error": str(e)})
