@@ -4,57 +4,83 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import api
+import envfile
 import jobs
 import state
 import telegram
 
 HELP = """DDX commands:
-/help — this text
-/bookings — upcoming booked classes (cancellable)
-/cancel <n|timetable_id> — cancel one from /bookings
+/week — club trainings (7 days) → schedule auto-book
+/bookings — your booked classes
+/cancel — cancel next booking or recurrent job
 /jobs — scheduled auto-book jobs
 /ping — liveness
 
-Use the menu buttons or /commands. Local timer polls ~1m."""
+Menu buttons + inline submenus. Local timer polls ~1m."""
 
 BOT_COMMANDS = [
     {"command": "help", "description": "Help + menu"},
+    {"command": "week", "description": "Week schedule → add auto-book"},
     {"command": "bookings", "description": "Upcoming bookings"},
-    {"command": "cancel", "description": "Cancel booking #n"},
+    {"command": "cancel", "description": "Cancel next or recurrent"},
     {"command": "jobs", "description": "Scheduled jobs"},
     {"command": "ping", "description": "Liveness"},
 ]
 
-# Reply-keyboard labels → slash commands
 _MENU_LABELS = {
     "bookings": "/bookings",
     "cancel": "/cancel",
     "jobs": "/jobs",
     "help": "/help",
     "ping": "/ping",
+    "week": "/week",
+    "schedule": "/week",
     "menu": "/help",
 }
-
-# Commands that hit mobileapi.ddxfitness.ru (GHA is often WAF-blocked).
-_DDX_CMDS = frozenset({"/bookings", "/cancel"})
-
 
 def queue_ddx_cmds() -> bool:
     return os.environ.get("DDX_TG_QUEUE_DDX", "").strip() in ("1", "true", "yes")
 
 
+def needs_ddx_text(text: str) -> bool:
+    """Slash/menu commands that must hit DDX (queue on GHA)."""
+    t = normalize_text(text)
+    cmd = _cmd_name(t)
+    if cmd in ("/bookings", "/week"):
+        return True
+    if cmd == "/cancel":
+        return len(t.split()) >= 2
+    return False
+
+
+def club_id() -> int:
+    raw = envfile.get("DDX_CLUB_ID") or os.environ.get("DDX_CLUB_ID") or "553"
+    return int(raw)
+
+
 def main_keyboard() -> dict[str, Any]:
     return {
         "keyboard": [
-            [{"text": "Bookings"}, {"text": "Cancel"}],
-            [{"text": "Jobs"}, {"text": "Help"}],
+            [{"text": "Week"}, {"text": "Bookings"}],
+            [{"text": "Cancel"}, {"text": "Jobs"}],
         ],
         "resize_keyboard": True,
         "is_persistent": True,
+    }
+
+
+def cancel_menu_keyboard() -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Next booking", "callback_data": "cn"},
+                {"text": "Recurrent job", "callback_data": "cr"},
+            ]
+        ]
     }
 
 
@@ -70,6 +96,50 @@ def cancel_inline_keyboard(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
             row = []
     if row:
         lines.append(row)
+    lines.append([{"text": "« Cancel menu", "callback_data": "cm"}])
+    return {"inline_keyboard": lines}
+
+
+def recurrent_cancel_keyboard(js: list[jobs.Job]) -> dict[str, Any] | None:
+    if not js:
+        return None
+    lines: list[list[dict[str, str]]] = []
+    for j in js[:12]:
+        label = (j.workout_type or j.trainer or j.id)[:18]
+        lines.append([{"text": f"Stop {label}", "callback_data": f"cj:{j.id}"}])
+    lines.append([{"text": "« Cancel menu", "callback_data": "cm"}])
+    return {"inline_keyboard": lines}
+
+
+def week_days_keyboard(*, now: datetime | None = None) -> dict[str, Any]:
+    now = now or datetime.now(tz=jobs.MSK)
+    start = now.astimezone(jobs.MSK).date()
+    row: list[dict[str, str]] = []
+    lines: list[list[dict[str, str]]] = []
+    for i in range(7):
+        d = start + timedelta(days=i)
+        row.append({"text": d.strftime("%a %d"), "callback_data": f"wd:{d.isoformat()}"})
+        if len(row) == 4:
+            lines.append(row)
+            row = []
+    if row:
+        lines.append(row)
+    return {"inline_keyboard": lines}
+
+
+def day_schedule_keyboard(day: str, picks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not picks:
+        return {"inline_keyboard": [[{"text": "« Week", "callback_data": "w"}]]}
+    lines: list[list[dict[str, str]]] = []
+    row: list[dict[str, str]] = []
+    for p in picks[:24]:
+        row.append({"text": f"Add #{p['n']}", "callback_data": f"a:{day}:{p['n']}"})
+        if len(row) == 3:
+            lines.append(row)
+            row = []
+    if row:
+        lines.append(row)
+    lines.append([{"text": "« Week", "callback_data": "w"}])
     return {"inline_keyboard": lines}
 
 
@@ -150,7 +220,7 @@ def list_upcoming_bookings(token: str, *, now: datetime | None = None) -> list[d
             continue
         out.append(
             {
-                "n": 0,  # filled below
+                "n": 0,
                 "timetable_id": tid,
                 "job_id": job.id,
                 "class_start": start,
@@ -169,7 +239,7 @@ def list_upcoming_bookings(token: str, *, now: datetime | None = None) -> list[d
 def format_bookings(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return "No upcoming bookings to cancel."
-    lines = ["Upcoming bookings ( /cancel <n> ):"]
+    lines = ["Upcoming bookings:"]
     for r in rows:
         start: datetime = r["class_start"]
         lines.append(
@@ -190,7 +260,6 @@ def cancel_booking(token: str, *, n: int | None = None, timetable_id: int | None
     elif timetable_id is not None:
         target = next((r for r in rows if r["timetable_id"] == timetable_id), None)
         if target is None:
-            # still try raw cancel
             r = api.cancel_booking(token, timetable_id)
             if api.api_ok(r):
                 return f"Cancelled timetable {timetable_id}."
@@ -225,13 +294,135 @@ def format_jobs_list() -> str:
     js = jobs.load_jobs()
     if not js:
         return "No scheduled jobs."
-    lines = []
+    lines = ["Auto-book jobs:"]
     for j in js:
         last = jobs._last_booked(j) or "—"
+        en = "on" if j.enabled else "off"
         lines.append(
-            f"• {j.id}  wd={j.weekday} {j.time_hhmm}  {j.workout_type or ''} · {j.trainer or ''}  last={last}"
+            f"• {j.id} [{en}] wd={j.weekday} {j.time_hhmm}  "
+            f"{j.workout_type or ''} · {j.trainer or ''}  last={last}"
         )
     return "\n".join(lines)
+
+
+def find_similar_job(
+    *,
+    club: int,
+    weekday: int,
+    time_hhmm: str,
+    workout_type: str | None,
+    trainer: str | None,
+) -> jobs.Job | None:
+    for j in jobs.load_jobs():
+        if j.club_id != club or j.weekday != weekday or j.time_hhmm != time_hhmm:
+            continue
+        if workout_type and j.workout_type and workout_type.casefold() == j.workout_type.casefold():
+            return j
+        if trainer and j.trainer and trainer.casefold() in j.trainer.casefold():
+            return j
+        if not workout_type and not trainer:
+            return j
+        if workout_type and not j.workout_type and trainer and not j.trainer:
+            return j
+    return None
+
+
+def list_day_trainings(token: str, day: str) -> tuple[str, list[dict[str, Any]]]:
+    """Fetch one club day; cache picks in Redis for Add #n callbacks."""
+    club = club_id()
+    payload = api.schedule_agenda(
+        token, club, day, day, user_id=api.jwt_user_id(token), count=50
+    )
+    if not api.api_ok(payload):
+        return f"Schedule failed for {day}: HTTP {payload.get('_http_status')}", []
+    day_d = date.fromisoformat(day)
+    picks: list[dict[str, Any]] = []
+    lines = [f"Club {club} · {day_d.strftime('%a %Y-%m-%d')} — tap Add #n to auto-book weekly:"]
+    n = 0
+    for r in api.flatten_timetables(payload):
+        st = api.row_start(r)
+        if not st:
+            continue
+        local = st.astimezone(jobs.MSK)
+        if local.date() != day_d:
+            continue
+        tid = api.row_id(r)
+        if tid is None:
+            continue
+        n += 1
+        name = api.row_training_name(r)
+        trainer = api.row_trainer_name(r)
+        free = api.row_free_seats(r)
+        seats = r.get("count_seats")
+        free_s = f"{free}/{seats}" if free is not None else "?"
+        lines.append(f"{n}. {local.strftime('%H:%M')}  {free_s:>5}  {name} · {trainer}")
+        picks.append(
+            {
+                "n": n,
+                "timetable_id": int(tid),
+                "club_id": club,
+                "weekday": local.weekday(),
+                "time_hhmm": local.strftime("%H:%M"),
+                "workout_type": name,
+                "trainer": trainer,
+            }
+        )
+    if not picks:
+        lines.append("(no classes)")
+    if state.configured():
+        state.set_json(state.week_day_key(day), picks, ttl_secs=86400)
+    return "\n".join(lines), picks
+
+
+def schedule_from_pick(day: str, n: int) -> str:
+    picks = state.get_json(state.week_day_key(day)) if state.configured() else None
+    if not isinstance(picks, list):
+        return "List expired — open Week → day again."
+    pick = next((p for p in picks if int(p.get("n") or 0) == n), None)
+    if not pick:
+        return f"No #{n} on {day}. Open the day again."
+    club = int(pick["club_id"])
+    weekday = int(pick["weekday"])
+    time_hhmm = str(pick["time_hhmm"])
+    wtype = str(pick.get("workout_type") or "") or None
+    trainer = str(pick.get("trainer") or "") or None
+    existing = find_similar_job(
+        club=club, weekday=weekday, time_hhmm=time_hhmm, workout_type=wtype, trainer=trainer
+    )
+    if existing:
+        return (
+            f"Already scheduled as {existing.id}: wd={existing.weekday} {existing.time_hhmm} "
+            f"{existing.workout_type or ''} · {existing.trainer or ''}"
+        )
+    job = jobs.add_job(
+        club_id=club,
+        weekday=weekday,
+        time_hhmm=time_hhmm,
+        workout_type=wtype,
+        trainer=trainer,
+        note=f"bot week {day}",
+    )
+    window = jobs.due_window(job)
+    nxt = window[1].isoformat() if window else "?"
+    return (
+        f"Scheduled {job.id}: every wd={weekday} {time_hhmm} "
+        f"{wtype or ''} · {trainer or ''}\nNext class {nxt}"
+    )
+
+
+def stop_recurrent(job_id: str) -> str:
+    js = jobs.load_jobs()
+    hit = next((j for j in js if j.id == job_id), None)
+    if hit is None:
+        return f"No job {job_id}."
+    ok = jobs.remove_job(job_id)
+    if not ok:
+        return f"Failed to remove {job_id}."
+    return (
+        f"Removed recurrent {job_id}: wd={hit.weekday} {hit.time_hhmm} "
+        f"{hit.workout_type or ''} · {hit.trainer or ''}\n"
+        "(Existing next booking kept — use Cancel → Next booking to drop it.)"
+    )
 
 
 def handle(token: str, text: str) -> tuple[str, dict[str, Any] | None]:
@@ -249,22 +440,24 @@ def handle(token: str, text: str) -> tuple[str, dict[str, Any] | None]:
         return "pong", None
     if cmd == "/jobs":
         return format_jobs_list(), None
+    if cmd == "/week":
+        body = "Week schedule — pick a day:"
+        return body, week_days_keyboard()
     if cmd == "/bookings":
         rows = list_upcoming_bookings(token)
         return format_bookings(rows), cancel_inline_keyboard(rows)
     if cmd == "/cancel":
-        rows = list_upcoming_bookings(token)
-        if len(parts) < 2:
-            body = "Tap a button or /cancel <n>\n" + format_bookings(rows)
-            return body, cancel_inline_keyboard(rows)
-        raw = parts[1]
-        try:
-            num = int(raw)
-        except ValueError:
-            return "Need a number (list index or timetable id).", cancel_inline_keyboard(rows)
-        if any(r["n"] == num for r in rows):
-            return cancel_booking(token, n=num), None
-        return cancel_booking(token, timetable_id=num), None
+        if len(parts) >= 2:
+            rows = list_upcoming_bookings(token)
+            raw = parts[1]
+            try:
+                num = int(raw)
+            except ValueError:
+                return "Need a number (list index or timetable id).", cancel_menu_keyboard()
+            if any(r["n"] == num for r in rows):
+                return cancel_booking(token, n=num), cancel_menu_keyboard()
+            return cancel_booking(token, timetable_id=num), cancel_menu_keyboard()
+        return "Cancel — choose what to stop:", cancel_menu_keyboard()
     return f"Unknown command.\n{HELP}", main_keyboard()
 
 
@@ -275,12 +468,44 @@ def handle_text(token: str, text: str) -> str:
 
 def handle_callback(token: str, data: str) -> tuple[str, dict[str, Any] | None]:
     data = (data or "").strip()
+    if data in ("cm", "cancel"):
+        return "Cancel — choose what to stop:", cancel_menu_keyboard()
+    if data == "cn":
+        rows = list_upcoming_bookings(token)
+        return format_bookings(rows), cancel_inline_keyboard(rows)
+    if data == "cr":
+        js = [j for j in jobs.load_jobs() if j.enabled]
+        if not js:
+            return "No recurrent jobs.", cancel_menu_keyboard()
+        return "Stop recurrent auto-book:", recurrent_cancel_keyboard(js)
+    if data.startswith("cj:"):
+        return stop_recurrent(data[3:]), cancel_menu_keyboard()
     if data.startswith("c:"):
         try:
             n = int(data[2:])
         except ValueError:
             return "Bad cancel button.", None
-        return cancel_booking(token, n=n), None
+        return cancel_booking(token, n=n), cancel_menu_keyboard()
+    if data == "w":
+        return "Week schedule — pick a day:", week_days_keyboard()
+    if data.startswith("wd:"):
+        day = data[3:]
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            return "Bad day.", week_days_keyboard()
+        body, picks = list_day_trainings(token, day)
+        return body, day_schedule_keyboard(day, picks)
+    if data.startswith("a:"):
+        # a:YYYY-MM-DD:N
+        rest = data[2:]
+        try:
+            day, n_s = rest.rsplit(":", 1)
+            n = int(n_s)
+            date.fromisoformat(day)
+        except ValueError:
+            return "Bad Add button.", week_days_keyboard()
+        return schedule_from_pick(day, n), week_days_keyboard()
     return "Unknown button.", main_keyboard()
 
 
@@ -291,18 +516,32 @@ def _cmd_name(text: str) -> str:
     return parts[0].split("@", 1)[0].lower()
 
 
+def _ddx_callback(data: str) -> bool:
+    """True if callback needs DDX API (queue on GHA)."""
+    if data == "cn" or data.startswith(("wd:", "a:")):
+        return True
+    # c:N cancel booking — not cj: (recurrent job id, Redis-only)
+    return data.startswith("c:") and not data.startswith("cj:")
+
+
+def _callback_queue_text(data: str) -> str:
+    """Synthetic slash command so Sourcecraft drain can replay via handle()."""
+    if data.startswith("c:"):
+        return f"/cancel {data[2:]}"
+    if data == "cn":
+        return "/bookings"
+    if data == "w" or data.startswith("wd:") or data.startswith("a:"):
+        # drain uses handle_callback path via special inbox marker
+        return f"__cb__:{data}"
+    return f"__cb__:{data}"
+
+
 def _send_reply(chat_id: str, text: str, markup: dict[str, Any] | None = None) -> None:
     telegram.send(text, chat_id=chat_id, reply_markup=markup)
 
 
 def process_updates(token: str) -> list[dict[str, Any]]:
-    """Drain Telegram getUpdates for the allowed chat; reply in-place.
-
-    Safe to call from CI: network errors are returned, not raised.
-    Note: Sourcecraft runners often cannot reach api.telegram.org — use
-    GitHub Actions `telegram-bot` workflow or `./ddx bot once` locally.
-    With DDX_TG_QUEUE_DDX=1, /bookings+/cancel go to Upstash for Sourcecraft.
-    """
+    """Drain Telegram getUpdates for the allowed chat; reply in-place."""
     if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
         return [{"ok": False, "skipped": "DDX_SKIP_TG_COMMANDS"}]
     if not telegram.configured() or not state.configured():
@@ -328,11 +567,13 @@ def process_updates(token: str) -> list[dict[str, Any]]:
                 if str(chat.get("id")) != allowed:
                     continue
                 data = str(cq.get("data") or "")
-                cmd_like = f"/cancel {data[2:]}" if data.startswith("c:") else data
-                if queue_ddx_cmds() and data.startswith("c:"):
+                if queue_ddx_cmds() and _ddx_callback(data):
                     state.tg_inbox_push(
                         json.dumps(
-                            {"chat_id": str(chat.get("id")), "text": cmd_like},
+                            {
+                                "chat_id": str(chat.get("id")),
+                                "text": _callback_queue_text(data),
+                            },
                             ensure_ascii=False,
                         )
                     )
@@ -359,8 +600,7 @@ def process_updates(token: str) -> list[dict[str, Any]]:
                 continue
             if str(chat.get("id")) != allowed:
                 continue
-            cmd = _cmd_name(text)
-            if queue_ddx_cmds() and cmd in _DDX_CMDS:
+            if queue_ddx_cmds() and needs_ddx_text(text):
                 state.tg_inbox_push(
                     json.dumps(
                         {"chat_id": str(chat.get("id")), "text": normalize_text(text)},
@@ -393,7 +633,10 @@ def drain_inbox(token: str) -> list[dict[str, Any]]:
             item = json.loads(raw)
             text = str(item.get("text") or "")
             chat_id = str(item.get("chat_id") or telegram.allowed_chat_id())
-            reply, markup = handle(token, text)
+            if text.startswith("__cb__:"):
+                reply, markup = handle_callback(token, text[7:])
+            else:
+                reply, markup = handle(token, text)
             payload: dict[str, Any] = {"chat_id": chat_id, "text": reply}
             if markup is not None:
                 payload["reply_markup"] = markup

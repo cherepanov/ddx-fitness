@@ -167,3 +167,27 @@ def tg_outbox_pop() -> str | None:
         return None
     v = _cmd("LPOP", TG_OUTBOX)
     return str(v) if v is not None else None
+
+
+def set_json(key: str, value: Any, *, ttl_secs: int | None = None) -> None:
+    raw = json.dumps(value, ensure_ascii=False)
+    if ttl_secs is not None:
+        _cmd("SET", key, raw, "EX", int(ttl_secs))
+    else:
+        _cmd("SET", key, raw)
+
+
+def get_json(key: str) -> Any | None:
+    if not configured():
+        return None
+    v = _cmd("GET", key)
+    if v is None:
+        return None
+    try:
+        return json.loads(str(v))
+    except json.JSONDecodeError:
+        return None
+
+
+def week_day_key(day: str) -> str:
+    return f"ddx:tg:week:{day}"
