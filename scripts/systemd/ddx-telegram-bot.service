@@ -1,0 +1,12 @@
+[Unit]
+Description=DDX Telegram bot once (getUpdates + outbox flush)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Downloads/ddx
+ExecStart=%h/Downloads/ddx/ddx bot once
+# Quiet success JSON on journal; failures still show
+StandardOutput=journal
+StandardError=journal

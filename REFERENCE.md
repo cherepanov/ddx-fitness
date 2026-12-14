@@ -94,7 +94,9 @@ Without `UPSTASH_*` (or if `ddx:jobs` is missing), jobs load from `jobs.json`.
 ### Shared secrets (all CI hosts)
 
 Required: `DDX_ACCESS_TOKEN`, `DDX_REFRESH_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.  
-Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (reminders + book-failure alerts + `/bookings` `/cancel` via getUpdates in `./ddx jobs run`).
+Optional: `DDX_CLUB_ID`, `DDX_CITY_ID`, `DDX_SUBSCRIPTION_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (reminders + book-failure alerts + bot commands).
+
+Telegram commands: prefer local `./scripts/install-telegram-timer.sh` (1m systemd; reaches TG+DDX). GHA `telegram-bot` is backup (`*/5` cron — GitHub’s floor; schedule can lag on new repos). Sourcecraft books but cannot reach `api.telegram.org`.
 
 Create Redis at https://console.upstash.com (free). Same keys in local `.env` (see `.env.example`).
 
