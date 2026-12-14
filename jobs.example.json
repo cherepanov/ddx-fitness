@@ -8,7 +8,7 @@
     "trainer": "Макеева Диана",
     "enabled": true,
     "last_booked_for": null,
-    "note": "Example — copy to jobs.json or edit in place for GHA",
+    "note": "Example — with Upstash, use: ./ddx jobs add … (stored in Redis). jobs.json is fallback only.",
     "created_at": "2026-12-13T00:00:00+03:00"
   }
 ]

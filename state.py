@@ -82,3 +82,18 @@ def get_secret(name: str) -> str | None:
 
 def set_secret(name: str, value: str) -> None:
     _cmd("SET", f"ddx:secret:{name}", value)
+
+
+JOBS_KEY = "ddx:jobs"
+
+
+def get_jobs_json() -> str | None:
+    """Raw JSON list of jobs, or None if key missing / Upstash unset."""
+    if not configured():
+        return None
+    v = _cmd("GET", JOBS_KEY)
+    return str(v) if v is not None else None
+
+
+def set_jobs_json(raw: str) -> None:
+    _cmd("SET", JOBS_KEY, raw)

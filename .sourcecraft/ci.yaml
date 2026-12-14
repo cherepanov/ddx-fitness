@@ -54,5 +54,6 @@ workflows:
                   fi
                 done
                 python3 check_self.py
+                python3 -c 'import jobs; print(f"jobs: {jobs.jobs_source()} n={len(jobs.load_jobs())}")'
                 chmod +x ./ddx
                 ./ddx jobs run

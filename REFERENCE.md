@@ -69,21 +69,23 @@ Booking opens at **class start − 24h**. Preferred cloud path: **Sourcecraft** 
 
 | Piece | Role |
 |---|---|
-| `jobs.json` | What to book (club, weekday, time, type/trainer) — committed |
+| `ddx:jobs` (Upstash) | What to book (club, weekday, time, type/trainer) — primary |
+| `jobs.json` | Fallback when Upstash unset / key missing; keep `[]` in git (`jobs.example.json` sample) |
 | `.sourcecraft/ci.yaml` | `interval: 15m` → write `.env` from secrets → `jobs run` |
 | `.gitverse/workflows/ddx-autobook.yaml` | Optional GitVerse (GHA-like); cloud schedule min **15m** |
-| `state.py` | Upstash REST: last-booked, locks, refreshed tokens |
+| `state.py` | Upstash REST: jobs list, last-booked, locks, refreshed tokens |
 | `jobs.py` | Due-window + match + book; treats “already booked” as success |
 
 ### Redis keys
 
 | Key | Value |
 |---|---|
+| `ddx:jobs` | JSON array of job defs (`./ddx jobs add/remove` writes here when Upstash set) |
 | `ddx:job:{id}:last_booked_for` | ISO date of class already booked → skip that occurrence |
 | `ddx:lock:{id}:{date}` | `SET NX EX 120` — overlapping runs don’t double-POST |
 | `ddx:secret:DDX_ACCESS_TOKEN` / `DDX_REFRESH_TOKEN` | Live tokens after `./ddx auth refresh` |
 
-Without `UPSTASH_*`, `last_booked_for` falls back to the field in `jobs.json` (local only).
+Without `UPSTASH_*` (or if `ddx:jobs` is missing), jobs load from `jobs.json`.
 
 ### Shared secrets (all CI hosts)
 

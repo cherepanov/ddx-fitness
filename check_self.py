@@ -42,6 +42,13 @@ def main() -> None:
 
     assert state.last_booked_key("abc") == "ddx:job:abc:last_booked_for"
     assert state.lock_key("abc", "2026-12-16") == "ddx:lock:abc:2026-12-16"
+    assert state.JOBS_KEY == "ddx:jobs"
+
+    # load_jobs prefers in-memory parse helper
+    parsed = jobs._jobs_from_raw(
+        [{"id": "t", "club_id": 1, "weekday": 0, "time_hhmm": "10:00"}]
+    )
+    assert parsed[0].id == "t" and parsed[0].club_id == 1
 
     # report alignment: OTP default + filters wrapper exist
     assert api.request_otp.__defaults__ is None  # kw-only

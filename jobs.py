@@ -53,15 +53,36 @@ class Job:
         return " ".join(bits)
 
 
-def load_jobs(path: Path = JOBS_PATH) -> list[Job]:
-    if not path.exists():
-        return []
-    raw = json.loads(path.read_text(encoding="utf-8"))
+def _jobs_from_raw(raw: Any) -> list[Job]:
+    if not isinstance(raw, list):
+        raise ValueError("jobs payload must be a JSON list")
     return [Job(**item) for item in raw]
 
 
+def jobs_source(path: Path = JOBS_PATH) -> str:
+    """Where load_jobs will read from: 'upstash' or 'file'."""
+    if state.configured() and state.get_jobs_json() is not None:
+        return "upstash"
+    return "file"
+
+
+def load_jobs(path: Path = JOBS_PATH) -> list[Job]:
+    # Prefer Upstash when the key exists (including empty list); else jobs.json.
+    if state.configured():
+        blob = state.get_jobs_json()
+        if blob is not None:
+            return _jobs_from_raw(json.loads(blob))
+    if not path.exists():
+        return []
+    return _jobs_from_raw(json.loads(path.read_text(encoding="utf-8")))
+
+
 def save_jobs(jobs: list[Job], path: Path = JOBS_PATH) -> None:
-    path.write_text(json.dumps([asdict(j) for j in jobs], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps([asdict(j) for j in jobs], ensure_ascii=False, indent=2) + "\n"
+    if state.configured():
+        state.set_jobs_json(payload.strip())
+        return
+    path.write_text(payload, encoding="utf-8")
 
 
 def add_job(**kwargs: Any) -> Job:

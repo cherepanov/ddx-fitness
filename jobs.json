@@ -1,14 +1,1 @@
-[
-  {
-    "id": "0605339d",
-    "club_id": 553,
-    "weekday": 1,
-    "time_hhmm": "08:00",
-    "workout_type": "YOGA",
-    "trainer": "Макеева Диана",
-    "enabled": true,
-    "last_booked_for": null,
-    "note": "Every Tuesday YOGA with Makeeva (captured pattern)",
-    "created_at": "2026-12-13T06:18:40.557385+03:00"
-  }
-]
+[]

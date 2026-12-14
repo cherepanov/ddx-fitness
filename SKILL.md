@@ -92,11 +92,12 @@ Full Sourcecraft mirror + secrets checklist: [REFERENCE.md § Sourcecraft setup]
 
 Keys (REST Redis):
 
+- `ddx:jobs` — scheduled job defs (primary; `./ddx jobs add/remove`)
 - `ddx:job:{id}:last_booked_for` — ISO date already booked (skip that occurrence)
 - `ddx:lock:{id}:{date}` — short NX lock so overlapping CI runs don’t double-POST
 - `ddx:secret:DDX_*` — refreshed tokens (`./ddx auth refresh`)
 
-Job definitions stay in committed `jobs.json`. Config: `.sourcecraft/ci.yaml` (preferred); optional `.gitverse/workflows/ddx-autobook.yaml`. GitHub Actions disabled (WAF).
+Jobs live in Upstash when configured; `jobs.json` is fallback only (`[]` in git, see `jobs.example.json`). Config: `.sourcecraft/ci.yaml` (preferred); optional `.gitverse/workflows/ddx-autobook.yaml`. GitHub Actions disabled (WAF).
 
 ### Quick setup
 
@@ -122,7 +123,7 @@ python3 -c 'import state; print(state.configured()); state.set_last_booked("test
 ./ddx jobs remove --id abcd1234
 ```
 
-Without Upstash, `last_booked_for` is stored only in `jobs.json`.
+Without Upstash, jobs + `last_booked_for` stay in `jobs.json` only.
 
 ## Agent workflow
 
