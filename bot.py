@@ -261,7 +261,7 @@ def process_updates(token: str) -> list[dict[str, Any]]:
             cmd = _cmd_name(text)
             if queue_ddx_cmds() and cmd in _DDX_CMDS:
                 state.tg_inbox_push(json.dumps({"chat_id": str(chat.get("id")), "text": text}, ensure_ascii=False))
-                reply = "Queued — Sourcecraft will run it; result on next Telegram poll (~1m)."
+                reply = "Queued — Sourcecraft will run it; result within ~15m (SC) + next TG poll."
             else:
                 reply = handle_text(token, text)
             telegram.send(reply, chat_id=str(chat.get("id")))

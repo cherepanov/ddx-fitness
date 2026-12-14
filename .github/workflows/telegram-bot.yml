@@ -3,8 +3,9 @@
 name: telegram-bot
 
 on:
+  # GitHub floor is every 5 minutes (* * * * * is coerced/unreliable).
   schedule:
-    - cron: "* * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 jobs:
