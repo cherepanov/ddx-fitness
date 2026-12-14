@@ -40,14 +40,14 @@ workflows:
             image: cr.yandex/mirror/library/python:3.12-slim
             env:
               DDX_HTTP_LOG: "0"
+              # Sourcecraft cannot reach api.telegram.org — commands run on GHA.
+              DDX_SKIP_TG_COMMANDS: "1"
               DDX_ACCESS_TOKEN: ${{ secrets.DDX_ACCESS_TOKEN }}
               DDX_REFRESH_TOKEN: ${{ secrets.DDX_REFRESH_TOKEN }}
               DDX_CLUB_ID: ${{ secrets.DDX_CLUB_ID }}
               DDX_CITY_ID: ${{ secrets.DDX_CITY_ID }}
               UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
               UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
-              TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-              TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
             script:
               - |
                 set -eu
@@ -61,7 +61,7 @@ workflows:
                 done
                 umask 077
                 : > .env
-                for k in DDX_HTTP_LOG DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+                for k in DDX_HTTP_LOG DDX_SKIP_TG_COMMANDS DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN; do
                   eval "v=\${$k-}"
                   if [ -n "$v" ]; then
                     printf '%s=%s\n' "$k" "$v" >> .env

@@ -457,10 +457,16 @@ def cmd_jobs_remove(ns: argparse.Namespace) -> None:
 def cmd_jobs_run(_: argparse.Namespace) -> None:
     token = ensure_access_token()
     sub = envfile.get("DDX_SUBSCRIPTION_ID")
-    reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
-    tg_fail = notify.notify_book_failures(reports)
-    tg_remind = notify.run_reminders()
+    # Commands first so a later book failure still leaves chat responsive when TG works.
     tg_cmds = bot.process_updates(token)
+    reports = jobsmod.run_due_jobs(token, subscription_id=int(sub) if sub else None)
+    tg_fail: list = []
+    tg_remind: list = []
+    try:
+        tg_fail = notify.notify_book_failures(reports)
+        tg_remind = notify.run_reminders()
+    except Exception as e:
+        tg_fail = [{"ok": False, "error": str(e)}]
     dump(
         {
             "reports": reports,

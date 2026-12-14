@@ -1,0 +1,43 @@
+# Poll Telegram commands. Sourcecraft cannot reach api.telegram.org (timeout);
+# GitHub-hosted runners can. Booking stays on Sourcecraft.
+name: telegram-bot
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Process Telegram commands
+        env:
+          DDX_HTTP_LOG: "0"
+          DDX_ACCESS_TOKEN: ${{ secrets.DDX_ACCESS_TOKEN }}
+          DDX_REFRESH_TOKEN: ${{ secrets.DDX_REFRESH_TOKEN }}
+          DDX_CLUB_ID: ${{ secrets.DDX_CLUB_ID }}
+          DDX_CITY_ID: ${{ secrets.DDX_CITY_ID }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -eu
+          umask 077
+          : > .env
+          for k in DDX_HTTP_LOG DDX_ACCESS_TOKEN DDX_REFRESH_TOKEN DDX_CLUB_ID DDX_CITY_ID \
+                   UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+            eval "v=\${$k-}"
+            if [ -n "$v" ]; then
+              printf '%s=%s\n' "$k" "$v" >> .env
+            fi
+          done
+          chmod +x ./ddx
+          ./ddx bot once
+          ./ddx notify

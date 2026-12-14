@@ -2,6 +2,7 @@
 """Telegram inbound commands via getUpdates (no Serverless)."""
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -198,16 +199,30 @@ def handle_text(token: str, text: str) -> str:
 
 
 def process_updates(token: str) -> list[dict[str, Any]]:
-    """Drain Telegram getUpdates for the allowed chat; reply in-place."""
+    """Drain Telegram getUpdates for the allowed chat; reply in-place.
+
+    Safe to call from CI: network errors are returned, not raised.
+    Note: Sourcecraft runners often cannot reach api.telegram.org — use
+    GitHub Actions `telegram-bot` workflow or `./ddx bot once` locally.
+    """
+    if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
+        return [{"ok": False, "skipped": "DDX_SKIP_TG_COMMANDS"}]
     if not telegram.configured() or not state.configured():
-        return []
+        return [{"ok": False, "skipped": "telegram_or_upstash_unconfigured"}]
     allowed = str(telegram.allowed_chat_id())
-    offset = state.get_tg_offset()
-    updates = telegram.get_updates(offset=offset, timeout=0)
+    try:
+        offset = state.get_tg_offset()
+        updates = telegram.get_updates(offset=offset, timeout=0)
+    except Exception as e:
+        return [{"ok": False, "error": f"getUpdates: {e}"}]
     handled: list[dict[str, Any]] = []
     for upd in updates:
         uid = int(upd["update_id"])
-        state.set_tg_offset(uid + 1)
+        try:
+            state.set_tg_offset(uid + 1)
+        except Exception as e:
+            handled.append({"update_id": uid, "ok": False, "error": f"offset: {e}"})
+            continue
         msg = upd.get("message") or {}
         chat = msg.get("chat") or {}
         text = (msg.get("text") or "").strip()
@@ -215,7 +230,10 @@ def process_updates(token: str) -> list[dict[str, Any]]:
             continue
         if str(chat.get("id")) != allowed:
             continue
-        reply = handle_text(token, text)
-        telegram.send(reply, chat_id=str(chat.get("id")))
-        handled.append({"update_id": uid, "text": text, "reply": reply[:200]})
+        try:
+            reply = handle_text(token, text)
+            telegram.send(reply, chat_id=str(chat.get("id")))
+            handled.append({"ok": True, "update_id": uid, "text": text, "reply": reply[:200]})
+        except Exception as e:
+            handled.append({"ok": False, "update_id": uid, "text": text, "error": str(e)})
     return handled

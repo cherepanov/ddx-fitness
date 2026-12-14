@@ -2,6 +2,7 @@
 """Telegram reminders (1d / 3h / 1h) for scheduled jobs + book-failure alerts."""
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -87,6 +88,8 @@ def format_failure(report: dict[str, Any]) -> str:
 
 def run_reminders(*, now: datetime | None = None) -> list[dict[str, Any]]:
     """Send due 1d/3h/1h reminders for scheduled jobs. No-op without Telegram."""
+    if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
+        return [{"ok": False, "skipped": "DDX_SKIP_TG_COMMANDS"}]
     if not telegram.configured():
         return []
     now = now or datetime.now(tz=jobs.MSK)
@@ -104,18 +107,28 @@ def run_reminders(*, now: datetime | None = None) -> list[dict[str, Any]]:
             if not _claim(key, ttl_secs=ttl):
                 continue
             text = format_reminder(ev, offset)
-            telegram.send(text)
+            try:
+                telegram.send(text)
+            except Exception as e:
+                sent.append({"ok": False, "error": str(e), "offset": offset, "job_id": ev["job_id"]})
+                continue
             sent.append({"offset": offset, "job_id": ev["job_id"], "class_date": ev["class_date"]})
     return sent
 
 
 def notify_book_failures(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if os.environ.get("DDX_SKIP_TG_COMMANDS", "").strip() in ("1", "true", "yes"):
+        return []
     if not telegram.configured():
         return []
     sent: list[dict[str, Any]] = []
     for report in reports:
         if report.get("ok") or report.get("skipped") == "locked":
             continue
-        telegram.send(format_failure(report))
+        try:
+            telegram.send(format_failure(report))
+        except Exception as e:
+            sent.append({"ok": False, "job_id": report.get("job_id"), "error": str(e)})
+            continue
         sent.append({"job_id": report.get("job_id"), "stage": report.get("stage")})
     return sent

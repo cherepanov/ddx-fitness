@@ -31,14 +31,14 @@ def allowed_chat_id() -> str:
     return _env("TELEGRAM_CHAT_ID")
 
 
-def _api(method: str, **params: Any) -> dict[str, Any]:
+def _api(method: str, *, timeout: float = 20, **params: Any) -> dict[str, Any]:
     url = f"https://api.telegram.org/bot{bot_token()}/{method}"
     body = urllib.parse.urlencode(
         {k: v for k, v in params.items() if v is not None}
     ).encode()
     req = urllib.request.Request(url, data=body, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=35) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         err = e.read().decode() if e.fp else ""
