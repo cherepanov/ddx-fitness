@@ -212,7 +212,7 @@ def process_updates(token: str) -> list[dict[str, Any]]:
     allowed = str(telegram.allowed_chat_id())
     try:
         offset = state.get_tg_offset()
-        updates = telegram.get_updates(offset=offset, timeout=0)
+        updates = telegram.get_updates(offset=offset, long_poll=0)
     except Exception as e:
         return [{"ok": False, "error": f"getUpdates: {e}"}]
     handled: list[dict[str, Any]] = []

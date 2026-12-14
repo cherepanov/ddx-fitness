@@ -2,27 +2,17 @@
 """Minimal Telegram Bot API helper (stdlib only)."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
-import urllib.error
+import ssl
 import urllib.parse
-import urllib.request
 from typing import Any
 
 import envfile
 
-# Prefer IPv4 — many runners resolve AAAA first and get "Network is unreachable".
-_orig_getaddrinfo = socket.getaddrinfo
-
-
-def _ipv4_first_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
-    if isinstance(host, str) and host.endswith("telegram.org"):
-        family = socket.AF_INET
-    return _orig_getaddrinfo(host, port, family, type, proto, flags)
-
-
-socket.getaddrinfo = _ipv4_first_getaddrinfo  # type: ignore[assignment]
+_TG_HOST = "api.telegram.org"
 
 
 def _env(name: str) -> str:
@@ -44,18 +34,38 @@ def allowed_chat_id() -> str:
     return _env("TELEGRAM_CHAT_ID")
 
 
-def _api(method: str, *, timeout: float = 20, **params: Any) -> dict[str, Any]:
-    url = f"https://api.telegram.org/bot{bot_token()}/{method}"
-    body = urllib.parse.urlencode(
-        {k: v for k, v in params.items() if v is not None}
-    ).encode()
-    req = urllib.request.Request(url, data=body, method="POST")
+def _resolve_ipv4(host: str) -> str:
+    infos = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+    if not infos:
+        raise RuntimeError(f"no IPv4 for {host}")
+    return infos[0][4][0]
+
+
+def _api(method: str, *, http_timeout: float = 30, **params: Any) -> dict[str, Any]:
+    """POST to Bot API over IPv4 (Host header), avoiding AAAA unreachable paths."""
+    body = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}).encode()
+    path = f"/bot{bot_token()}/{method}"
+    ip = _resolve_ipv4(_TG_HOST)
+    ctx = ssl.create_default_context()
+    conn = http.client.HTTPSConnection(ip, 443, timeout=http_timeout, context=ctx)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode())
-    except urllib.error.HTTPError as e:
-        err = e.read().decode() if e.fp else ""
-        raise RuntimeError(f"telegram HTTP {e.code}: {err}") from e
+        conn.request(
+            "POST",
+            path,
+            body=body,
+            headers={
+                "Host": _TG_HOST,
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Content-Length": str(len(body)),
+            },
+        )
+        resp = conn.getresponse()
+        raw = resp.read().decode()
+        if resp.status >= 400:
+            raise RuntimeError(f"telegram HTTP {resp.status}: {raw}")
+        return json.loads(raw)
+    finally:
+        conn.close()
 
 
 def send(text: str, *, chat_id: str | None = None) -> dict[str, Any]:
@@ -65,8 +75,15 @@ def send(text: str, *, chat_id: str | None = None) -> dict[str, Any]:
     return _api("sendMessage", chat_id=chat, text=text, disable_web_page_preview="1")
 
 
-def get_updates(*, offset: int = 0, timeout: int = 0) -> list[dict[str, Any]]:
-    r = _api("getUpdates", offset=offset, timeout=timeout, allowed_updates=json.dumps(["message"]))
+def get_updates(*, offset: int = 0, long_poll: int = 0) -> list[dict[str, Any]]:
+    # long_poll is Telegram's timeout=; HTTP timeout must stay > 0 separately.
+    r = _api(
+        "getUpdates",
+        http_timeout=max(30, long_poll + 10),
+        offset=offset,
+        timeout=long_poll,
+        allowed_updates=json.dumps(["message"]),
+    )
     if not r.get("ok"):
         raise RuntimeError(f"getUpdates failed: {r}")
     return list(r.get("result") or [])
