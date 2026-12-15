@@ -1,16 +1,17 @@
 ---
 name: ddx
-description: Book and list DDX Fitness group trainings via mobile API (select city, find club, schedule, book by type/trainer/id, Sourcecraft/Upstash auto-book at T-24h). Use when user mentions DDX, ddxfitness, city, club, group training booking, Upstash, Sourcecraft, GitVerse, GitHub Actions, or ~/Downloads/ddx.
+description: Book and list DDX Fitness group trainings via mobile API (select city, find club, schedule, book by type/trainer/id, Sourcecraft/Upstash auto-book at T-24h). Use when user mentions DDX, ddxfitness, city, club, group training booking, Upstash, Sourcecraft, GitVerse, or GitHub Actions.
 ---
 
 # DDX Fitness booking
 
-All code lives in `~/Downloads/ddx`. CLI: `~/Downloads/ddx/ddx`. Tokens in `~/Downloads/ddx/.env` (chmod 600).
+Run everything from the **repo checkout root**. CLI is `./ddx`. Tokens live in `.env` (`chmod 600`).
+
+Clean start: [README.md](README.md) § Checkout & clean start (`git clone` → `.env` → auth → city/club).
 
 ## Auth first
 
 ```bash
-cd ~/Downloads/ddx
 ./ddx auth guest
 ./ddx auth password --login '+79…' --password '…'   # preferred if account has password
 # or OTP:
@@ -129,7 +130,7 @@ Without Upstash, jobs + `last_booked_for` stay in `jobs.json` only.
 
 ## Agent workflow
 
-1. Read this skill; run commands from `~/Downloads/ddx`.
+1. Read this skill; run commands from the repo checkout root (`./ddx`, not a hardcoded home path).
 2. If `.env` missing access token → auth before schedule/book (cities/clubs OK with guest).
 3. **Select city** then **find club** (section above) before schedule/book/jobs; persist `DDX_CITY_ID` + `DDX_CLUB_ID` with user OK.
 4. List with filters → book by `--timetable-id` or filters + `--yes`.

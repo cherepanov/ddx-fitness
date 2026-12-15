@@ -13,6 +13,7 @@ jobs.log
 # mitm / lab captures (certs, sessions, phone dumps) — never publish
 ddx-netlab/
 ddx-netlab-phone/
+ddx_xapk/
 captures/
 certs/
 session.txt

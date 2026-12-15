@@ -2,12 +2,29 @@
 
 Book and list DDX group trainings via the mobile API. Auto-book at **T−24h** with **Sourcecraft** (RU) + **Upstash Redis**.
 
+## Checkout & clean start
+
 ```bash
-cd ~/Downloads/ddx
-cp .env.example .env   # then ./ddx auth …
-./ddx schedule --club 553 --days 7
+git clone git@github.com:cherepanov/ddx-fitness.git
+cd ddx-fitness
+cp .env.example .env
+chmod 600 .env
+./ddx auth guest
+# then one of:
+#   ./ddx auth password --login '+79…' --password '…'
+#   ./ddx auth otp-request --phone '+79…' && ./ddx auth otp-verify --code '…'
+./ddx auth status
+./ddx cities
+./ddx clubs --city Москва   # persist DDX_CITY_ID / DDX_CLUB_ID in .env when ready
+./ddx schedule --days 7
 ./ddx book --timetable-id … --yes
 ./ddx jobs list
+```
+
+Optional local Telegram poller (rewrites unit paths to this checkout):
+
+```bash
+./scripts/install-telegram-timer.sh
 ```
 
 ## Docs

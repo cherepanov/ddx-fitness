@@ -108,8 +108,7 @@ Platform: https://sourcecraft.dev · Free: 1000 CI min/mo, private repos, GitHub
 2. **Refresh DDX tokens on a home/RU network** (access JWT ~24h):
 
 ```bash
-cd ~/Downloads/ddx
-./ddx auth refresh   # writes .env + Upstash when UPSTASH_* set
+./ddx auth refresh   # from checkout root; writes .env + Upstash when UPSTASH_* set
 ```
 
 3. **Create / mirror the repo on Sourcecraft**

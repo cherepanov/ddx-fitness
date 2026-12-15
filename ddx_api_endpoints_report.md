@@ -1,10 +1,10 @@
 # DDX API endpoints and signatures
 
-Scope: search of `/home/ac/ddx/sources` for API endpoints and signatures.
+Scope: search of JADX-decompiled APK Java sources for API endpoints and signatures.
 
-## 1. Result of searching `/home/ac/ddx/sources`
+## 1. Result of searching decompiled Java sources
 
-`/home/ac/ddx/sources` holds ~11,700 decompiled Java files (JADX-style output from the APK's `classes.dex` / `classes2.dex`). They are third-party Android/Flutter libraries only:
+~11,700 decompiled Java files (JADX-style output from the APK's `classes.dex` / `classes2.dex`) are third-party Android/Flutter libraries only:
 
 - Flutter embedding/engine Java (`io.flutter.*`), androidx, Huawei HMS, Yandex runtime, Mindbox (`cloud/mindbox`), AppMetrica, Firebase
 - bundled plugins: `co/quis/flutter_contacts`, `com/builttoroam/device_calendar`, `com/shockwave/pdfium`, `app/rive`, `dev/fluttercommunity.plus`, etc.
@@ -21,11 +21,10 @@ and no OkHttp/Retrofit/HttpURLConnection client for the DDX API. (Incidental mat
 
 The DDX app is Dart; its endpoint paths, HTTP methods, and JSON field names were recovered from:
 
-- `/home/ac/.agents/skills/ddx/REFERENCE.md`
-- `/home/ac/.agents/skills/ddx/api.py`
-- `/home/ac/Downloads/ddx_api/ddx_client.py`
-- the APK contents under `/home/ac/ddx/resources/fitness.ddx.ddx_fitness.apk`
-- the Dart AOT string table in `/home/ac/ddx/resources/config.arm64_v8a.apk/lib/arm64-v8a/libapp.so` (dumped to `/tmp/opencode/libapp_strings.txt`)
+- this repo’s [REFERENCE.md](REFERENCE.md) and `api.py`
+- an earlier standalone Python client (`ddx_client.py`) used during reverse work
+- APK contents (`fitness.ddx.ddx_fitness.apk`)
+- the Dart AOT string table in `config.arm64_v8a.apk` → `lib/arm64-v8a/libapp.so`
 
 ## 3. DDX mobile API endpoints
 

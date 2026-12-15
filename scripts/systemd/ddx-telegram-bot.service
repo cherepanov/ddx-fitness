@@ -5,8 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/Downloads/ddx
-ExecStart=%h/Downloads/ddx/ddx bot once
+# Placeholder — ./scripts/install-telegram-timer.sh rewrites both to the checkout path
+WorkingDirectory=/path/to/ddx-fitness
+ExecStart=/path/to/ddx-fitness/ddx bot once
 # Quiet success JSON on journal; failures still show
 StandardOutput=journal
 StandardError=journal
