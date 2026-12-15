@@ -93,7 +93,7 @@ def main() -> None:
                 f"{j.get('workout_type')} · {j.get('trainer')}"
             )
 
-    Path("/tmp/ddx_sched_pick.json").write_text(
+    (ROOT / "ddx_sched_pick.json").write_text(
         json.dumps(pick, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 

@@ -10,13 +10,14 @@
 # Phone: unlock, enable USB debugging, tap Allow when prompted.
 # mitmweb: http://127.0.0.1:8081
 # After setup: open http://mitm.it on the phone (via browser) OR install the
-# pushed CA from Downloads (user CA). Many apps need a system CA / Magisk
-# for HTTPS decryption.
+# pushed CA from the phone's Download folder (user CA). Many apps need a
+# system CA / Magisk for HTTPS decryption.
 
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_ID="fitness.ddx.ddx_fitness"
-ROOT="${PHONE_MITM_DIR:-$PWD/ddx-netlab-phone}"
+ROOT="${PHONE_MITM_DIR:-$SCRIPT_DIR/ddx-netlab-phone}"
 CERT="$ROOT/certs/mitmproxy-ca-cert.pem"
 PROXY_NAME="${PHONE_PROXY_NAME:-ddx-phone-proxy}"
 MITM_IMAGE="${MITM_IMAGE:-mitmproxy/mitmproxy:latest}"
@@ -40,8 +41,8 @@ pick_serial() {
 ensure_proxy() {
   mkdir -p "$ROOT/captures" "$ROOT/certs" "$ROOT/mitmproxy"
   chmod 755 "$ROOT/mitmproxy" "$ROOT/captures" 2>/dev/null || true
-  if [[ ! -s "$ROOT/mitmproxy/api_logger.py" && -s "$(dirname "$0")/ddx-netlab/mitmproxy/api_logger.py" ]]; then
-    cp "$(dirname "$0")/ddx-netlab/mitmproxy/api_logger.py" "$ROOT/mitmproxy/api_logger.py"
+  if [[ ! -s "$ROOT/mitmproxy/api_logger.py" && -s "$SCRIPT_DIR/ddx-netlab/mitmproxy/api_logger.py" ]]; then
+    cp "$SCRIPT_DIR/ddx-netlab/mitmproxy/api_logger.py" "$ROOT/mitmproxy/api_logger.py"
   fi
   if [[ ! -s "$ROOT/mitmproxy/api_logger.py" ]]; then
     # minimal logger if netlab addon missing
@@ -115,7 +116,8 @@ setup() {
 
   local proxy_ok=0
   log "Global HTTP proxy → 127.0.0.1:8080 (via adb reverse)"
-  if adb -s "$SERIAL" shell settings put global http_proxy 127.0.0.1:8080 2>/tmp/ddx-proxy-put.err; then
+  _proxy_err="$(mktemp)"
+  if adb -s "$SERIAL" shell settings put global http_proxy 127.0.0.1:8080 2>"$_proxy_err"; then
     proxy_ok=1
   else
     warn "ADB cannot write global http_proxy (WRITE_SECURE_SETTINGS denied).
@@ -131,6 +133,7 @@ Until then, set proxy manually on Wi‑Fi:
     adb -s "$SERIAL" shell am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS >/dev/null 2>&1 || true
     adb -s "$SERIAL" shell am start -a android.settings.WIFI_SETTINGS >/dev/null 2>&1 || true
   fi
+  rm -f "$_proxy_err"
 
   log "Push CA to /sdcard/Download/mitmproxy-ca-cert.pem"
   adb -s "$SERIAL" push "$CERT" /sdcard/Download/mitmproxy-ca-cert.pem >/dev/null
@@ -155,7 +158,7 @@ Still on the phone:
   1) Xiaomi: turn ON "USB debugging (Security settings)", then re-run setup
      OR set Wi‑Fi proxy Host=127.0.0.1 Port=8080
   2) Install CA: Security → Install a certificate → CA certificate
-     → mitmproxy-ca-cert.pem from Downloads
+     → mitmproxy-ca-cert.pem from the phone Download folder
 
 Then open DDX. Watch mitmweb / api.jsonl.
 

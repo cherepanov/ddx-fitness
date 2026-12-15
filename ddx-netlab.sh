@@ -11,7 +11,7 @@
 #   sudo ./ddx-netlab.sh reset
 #
 # Optional:
-#   NETLAB_DIR=/opt/ddx-netlab
+#   NETLAB_DIR=./ddx-netlab   # override lab data dir (default: <repo>/ddx-netlab)
 #   SESSION=ddx-test-01
 #   APK_URL='https://...'
 #
@@ -20,6 +20,7 @@
 
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_ID="fitness.ddx.ddx_fitness"
 APK_PAGE="https://apkpure.net/ddx-fitness/fitness.ddx.ddx_fitness/download"
 # APKPure download endpoints are dynamic. "latest" follows the current listing;
@@ -33,7 +34,7 @@ APK_URL="${APK_URL:-https://d.apkpure.net/b/XAPK/${APP_ID}?version=${APK_VERSION
 REDROID_IMAGE="${REDROID_IMAGE:-redroid/redroid:11.0.0-latest}"
 MITM_IMAGE="${MITM_IMAGE:-mitmproxy/mitmproxy:latest}"
 
-ROOT="${NETLAB_DIR:-$PWD/ddx-netlab}"
+ROOT="${NETLAB_DIR:-$SCRIPT_DIR/ddx-netlab}"
 APK_DIR="$ROOT/apk"
 EXTRACT_DIR="$ROOT/extracted"
 CAPTURE_DIR="$ROOT/captures"
@@ -582,7 +583,7 @@ Examples:
   sudo $0 stop
 
 Configuration environment variables:
-  NETLAB_DIR         Lab data directory (default: ./ddx-netlab)
+  NETLAB_DIR         Lab data directory (default: <repo>/ddx-netlab)
   SESSION            Capture session name (default: generated timestamp)
   APK_URL            APK/XAPK download URL (default: APKPure latest endpoint)
   APK_VERSION        APKPure version selector (default: latest)

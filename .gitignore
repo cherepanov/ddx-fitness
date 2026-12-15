@@ -9,6 +9,7 @@
 __pycache__/
 jobs.log
 .idea/
+ddx_sched_pick.json
 
 # mitm / lab captures (certs, sessions, phone dumps) — never publish
 ddx-netlab/
